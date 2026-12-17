@@ -36,6 +36,7 @@ jobs:
         run: |
           SHA256=$(shasum -a 256 ClaudeQuota-macOS.zip | cut -d' ' -f1)
           printf 'commit: %s\nsha256: %s\n\nVersion automatique du dernier push sur main.\n' "$GITHUB_SHA" "$SHA256" > notes.txt
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest ClaudeQuota-macOS.zip \
-            --target "$GITHUB_SHA" --title "Dernière version (main)" --notes-file notes.txt
+            --target "$GITHUB_SHA" --title "Version $VERSION (dernier push sur main)" --notes-file notes.txt

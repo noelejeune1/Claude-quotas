@@ -40,6 +40,7 @@ final class Updater: ObservableObject {
         (Bundle.main.object(forInfoDictionaryKey: "CQCommit") as? String) ?? ""
     }
     static var shortCommit: String { String(currentCommit.prefix(7)) }
+    static var versionNumber: String { (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "?" }
 
     var busy: Bool {
         switch state {
@@ -210,7 +211,7 @@ struct UpdateSection: View {
     @Binding var autoCheck: Bool
 
     var version: String {
-        Updater.currentCommit.isEmpty ? "version de développement" : "version \(Updater.shortCommit)"
+        Updater.currentCommit.isEmpty ? "version \(Updater.versionNumber) (développement)" : "version \(Updater.versionNumber) (\(Updater.shortCommit))"
     }
 
     var body: some View {

@@ -47,8 +47,8 @@ Chaque personne qui installe l'app voit donc **ses propres** chiffres, à partir
 Il faut les outils en ligne de commande d'Apple (`xcode-select --install`), rien d'autre.
 
 ```bash
-git clone https://github.com/<ton-compte>/claude-quota.git
-cd claude-quota
+git clone https://github.com/noelejeune1/Claude-quotas.git
+cd Claude-quotas
 ./build.sh
 ```
 

@@ -26,7 +26,7 @@ Une petite barre macOS, collée au bord de l'écran, qui montre **combien de tok
 
 ## Comment ça se « connecte » à ton Claude
 
-Il n'y a **aucun compte à relier, aucune clé d'API, aucune connexion réseau**. Claude Code écrit un journal de ses échanges sur ton Mac (`~/.claude/projects/**/*.jsonl`) ; Claude Quota lit ces fichiers, **en local**, et en tire seulement : l'horodatage, le modèle, le nombre de tokens, l'identifiant de session et le nom du dossier du projet. Rien ne quitte ta machine (le code ne contient aucun appel réseau, tu peux le vérifier : `grep -rn "URLSession\|http" Sources/`).
+Il n'y a **aucun compte à relier, aucune clé d'API**, et l'app n'accède au réseau que pour chercher une mise à jour, si tu le demandes (voir plus bas). Claude Code écrit un journal de ses échanges sur ton Mac (`~/.claude/projects/**/*.jsonl`) ; Claude Quota lit ces fichiers, **en local**, et en tire seulement : l'horodatage, le modèle, le nombre de tokens, l'identifiant de session et le nom du dossier du projet. Rien ne quitte ta machine. Le seul code qui touche au réseau est `Sources/Updater.swift` (tu peux le vérifier : `grep -rln "URLSession" Sources/`) : il lit la dernière version publiée sur GitHub et n'envoie aucune donnée.
 
 Chaque personne qui installe l'app voit donc **ses propres** chiffres, à partir de **son** Claude Code.
 
@@ -56,7 +56,7 @@ Le script compile l'app, l'installe dans `~/Applications/Claude Quota.app` et la
 
 ### Option 2 — télécharger la version compilée
 
-Prends `ClaudeQuota-macOS.zip` dans les [Releases](../../releases), décompresse-le et glisse l'app dans `Applications`.
+Prends `ClaudeQuota-macOS.zip` dans la release [« Dernière version »](../../releases/tag/latest) (reconstruite automatiquement à chaque modification du projet), décompresse-le et glisse l'app dans `Applications`.
 L'app n'est pas signée par un compte développeur Apple : au premier lancement, **clic droit → Ouvrir**, ou dans un terminal :
 
 ```bash
@@ -72,6 +72,15 @@ Clique sur l'engrenage (dans la barre ou le panneau), ou sur l'icône de la barr
 - **Limite des anneaux** : euros ou tokens.
 - **Coûts des tokens** : pour chaque modèle, nom, filtre, budget en €, plafond en millions de tokens, tarifs en € par million de tokens.
 - **Côté de l'écran** : droite ou gauche. **Lancer au démarrage du Mac**.
+
+## Mises à jour
+
+Dans les réglages, l'onglet **Mises à jour** (ou le menu de la barre des menus → « Rechercher une mise à jour… ») compare ta version à la dernière publiée sur GitHub. S'il y en a une nouvelle, **Mettre à jour et relancer** la télécharge, vérifie sa somme de contrôle SHA-256, remplace l'app et la relance.
+
+- Chaque modification poussée sur `main` donne une nouvelle version, disponible une à deux minutes plus tard, le temps que la CI compile.
+- Par défaut, rien n'est vérifié tout seul. Tu peux cocher **Vérifier au lancement de l'app** (une vérification au lancement, puis toutes les 6 h).
+- L'app doit se trouver dans un dossier où tu as le droit d'écrire (`~/Applications` ou `/Applications` en général). Sinon, télécharge le zip à la main.
+- Si tu as compilé l'app toi-même, la mise à jour la remplace par la version compilée par la CI du dépôt d'origine. Si tu utilises un fork, change `Updater.repo` dans `Sources/Updater.swift`.
 
 ## Désinstaller
 
@@ -90,20 +99,23 @@ Le code est du SwiftUI/AppKit sans dépendance, dans `Sources/` :
 | `Models.swift` | réglages, modèles, formats |
 | `Store.swift` | état de la barre, calcul des anneaux |
 | `LogScanner.swift` | lecture des logs (cache), sessions, surveillance FSEvents |
+| `Updater.swift` | vérification et installation des mises à jour (GitHub) |
 | `Views.swift` | barre, anneaux, bulle liquide, panneau détaillé |
 | `SettingsView.swift` | fenêtre de réglages |
 | `App.swift` | fenêtre flottante, menu, lancement automatique |
 | `Debug.swift` | modes de contrôle |
 
-Trois modes de contrôle, sans interface :
+Modes de contrôle, sans interface :
 
 ```bash
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --scan              # ce que l'app lit dans tes logs
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --snapshot ./out    # rend chaque état de la barre en PNG (macOS 14+)
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --watch             # vérifie la surveillance en direct des logs
+"$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --check-update      # interroge GitHub comme le bouton de mise à jour
+"$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --update-selftest ./out   # teste la lecture de la release et le remplacement de l'app
 ```
 
-La CI (`.github/workflows/build.yml`) compile l'app à chaque push ; pousser un tag `vX.Y.Z` publie une release avec le `.zip`.
+La CI (`.github/workflows/build.yml`) compile l'app à chaque push sur `main` et publie le `.zip` dans la release `latest`, avec le commit et la somme SHA-256 (c'est ce que lit le bouton de mise à jour). Le commit est écrit dans l'`Info.plist` de l'app par `build.sh` (clé `CQCommit`).
 
 ## Avertissement
 
@@ -117,7 +129,7 @@ Licence : [MIT](LICENSE).
 
 **Claude Quota** is a tiny macOS edge bar showing how many tokens you've used with **Claude Code**: per model (Opus, Sonnet…), globally, and per session for today. Hover the dot to unfold the rings, hover a ring for the details card (pin it to keep it open), click for the full panel (Quotas / Today's sessions).
 
-- **No login, no API key, no network.** It reads Claude Code's local logs (`~/.claude/projects`) and updates live (FSEvents). Everyone sees their own numbers.
+- **No login, no API key.** It reads Claude Code's local logs (`~/.claude/projects`) and updates live (FSEvents). Everyone sees their own numbers. The only network access is the optional update check (a plain read of the latest GitHub release, nothing sent).
 - **Not your real plan limits** (those aren't in local logs): it compares your usage with a budget you set (in € or in tokens). Claude Code only; costs are estimates from editable rates.
-- Build: `./build.sh` (needs Xcode command line tools; macOS 13+, Apple Silicon & Intel). Prebuilt zips are unsigned: right-click → Open.
+- Build: `./build.sh` (needs Xcode command line tools; macOS 13+, Apple Silicon & Intel). Prebuilt zips are unsigned: right-click → Open. **Settings → Updates** installs whatever was last pushed to `main` (SHA-256 verified).
 - Unofficial; "Claude" and its logo are Anthropic trademarks. MIT licensed.

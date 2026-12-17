@@ -104,6 +104,7 @@ struct Settings: Codable {
     var period: Period = .d7
     var edge: Edge = .right
     var limitBasis: LimitBasis = .euro
+    var autoCheckUpdates = false     // désactivé par défaut : l'app n'accède au réseau que si l'utilisateur le demande
     var models: [ModelCfg] = Settings.defaultModels
 
     init() {}
@@ -115,6 +116,7 @@ struct Settings: Codable {
         period = try c.decodeIfPresent(Period.self, forKey: .period) ?? .d7
         edge = try c.decodeIfPresent(Edge.self, forKey: .edge) ?? .right
         limitBasis = try c.decodeIfPresent(LimitBasis.self, forKey: .limitBasis) ?? .euro
+        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
         models = try c.decodeIfPresent([ModelCfg].self, forKey: .models) ?? Settings.defaultModels
     }
 

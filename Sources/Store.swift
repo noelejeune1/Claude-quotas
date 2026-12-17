@@ -15,6 +15,7 @@ final class Store: ObservableObject {
     @Published var detailTab = 0
     @Published var lastUpdate = ""
     private let scanner = LogScanner()
+    let updater = Updater()
     private var refreshing = false
     private var pendingRefresh = false
     private var refreshWork: DispatchWorkItem?

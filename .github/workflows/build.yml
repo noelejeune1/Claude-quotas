@@ -1,20 +1,24 @@
 name: build
 
+# À chaque push sur main : compile l'app et la publie dans la release « latest ».
+# C'est cette release que le bouton « Mettre à jour » de l'app consulte.
+
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
 
 jobs:
   build:
     runs-on: macos-latest
     permissions:
-      contents: write   # nécessaire pour publier une release quand on pousse un tag vX.Y.Z
+      contents: write   # nécessaire pour (re)publier la release « latest »
     steps:
       - uses: actions/checkout@v4
 
       - name: Compiler (universel arm64 + x86_64)
+        env:
+          CQ_COMMIT: ${{ github.sha }}
         run: ./build.sh --build-only
 
       - name: Archive
@@ -25,8 +29,13 @@ jobs:
           name: ClaudeQuota-macOS
           path: ClaudeQuota-macOS.zip
 
-      - name: Publier la release (tags vX.Y.Z uniquement)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publier la release « latest » (push sur main uniquement)
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" ClaudeQuota-macOS.zip --generate-notes
+        run: |
+          SHA256=$(shasum -a 256 ClaudeQuota-macOS.zip | cut -d' ' -f1)
+          printf 'commit: %s\nsha256: %s\n\nVersion automatique du dernier push sur main.\n' "$GITHUB_SHA" "$SHA256" > notes.txt
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest ClaudeQuota-macOS.zip \
+            --target "$GITHUB_SHA" --title "Dernière version (main)" --notes-file notes.txt

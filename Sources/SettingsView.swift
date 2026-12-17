@@ -15,12 +15,15 @@ struct SettingsView: View {
             Picker("", selection: $store.tab) {
                 Text("Barre").tag(0)
                 Text("Coûts des tokens").tag(1)
+                Text("Mises à jour").tag(2)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
 
             ScrollView {
-                if store.tab == 0 { barTab } else { costTab }
+                if store.tab == 0 { barTab }
+                else if store.tab == 1 { costTab }
+                else { UpdateSection(updater: store.updater, autoCheck: $store.settings.autoCheckUpdates) }
             }
 
             Button(action: close) {

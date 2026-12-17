@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var shrinkWork: DispatchWorkItem?
     var clickMonitor: Any?
     var watcher: LogWatcher?
+    var updateTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Une seule instance (le lancement automatique + un double-clic ne doivent pas créer deux barres)
@@ -107,10 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let d = NSMenuItem(title: "Afficher les quotas", action: #selector(showDetailAction), keyEquivalent: "")
         let s = NSMenuItem(title: "Réglages…", action: #selector(showSettingsAction), keyEquivalent: ",")
         let r = NSMenuItem(title: "Actualiser", action: #selector(refreshAction), keyEquivalent: "r")
-        d.target = self; s.target = self; r.target = self
+        let u = NSMenuItem(title: "Rechercher une mise à jour…", action: #selector(updateAction), keyEquivalent: "")
+        d.target = self; s.target = self; r.target = self; u.target = self
         menu.addItem(d)
         menu.addItem(s)
         menu.addItem(r)
+        menu.addItem(u)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quitter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -151,6 +154,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.watcher?.start()
             self?.store.refresh()
+        }
+
+        // Vérification des mises à jour : seulement si l'utilisateur l'a activée (au lancement, puis toutes les 6 h)
+        if store.settings.autoCheckUpdates { store.updater.check() }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            guard let self = self, self.store.settings.autoCheckUpdates else { return }
+            self.store.updater.check()
         }
     }
 
@@ -199,6 +209,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showSettingsAction() { showSettings() }
     @objc func refreshAction() { store.refresh() }
+    @objc func updateAction() {
+        store.tab = 2
+        showSettings()
+        store.updater.check()
+    }
     @objc func showDetailAction() { store.detailOpen = true }
 
     func showSettings() {

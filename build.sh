@@ -29,6 +29,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "$TMP/ClaudeQuota-arm64" "$TMP/ClaudeQuota-x86_64" -output "$APP/Contents/MacOS/ClaudeQuota"
 cp Info.plist "$APP/Contents/Info.plist"
+# Commit dont l'app est issue : sert à la mise à jour (comparaison avec la release « latest »)
+COMMIT="${CQ_COMMIT:-$(git rev-parse HEAD 2>/dev/null)}"
+if [ -n "$COMMIT" ]; then
+  /usr/libexec/PlistBuddy -c "Add :CQCommit string $COMMIT" "$APP/Contents/Info.plist"
+fi
 cp AppIcon.icns ClaudeLogo.png "$APP/Contents/Resources/"
 codesign --force --sign - "$APP" 2>&1 | grep -v "replacing existing signature"
 

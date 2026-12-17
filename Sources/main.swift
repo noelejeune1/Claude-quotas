@@ -4,6 +4,8 @@ import AppKit
 
 if CommandLine.arguments.contains("--scan") { runScan(); exit(0) }
 if CommandLine.arguments.contains("--watch") { runWatch(); exit(0) }
+if CommandLine.arguments.contains("--check-update") { runCheckUpdate(); exit(0) }
+if let i = CommandLine.arguments.firstIndex(of: "--update-selftest"), i + 1 < CommandLine.arguments.count { runUpdateSelftest(dir: CommandLine.arguments[i + 1]); exit(0) }
 
 if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
     Store.snapshotMode = true

@@ -58,3 +58,70 @@ func runWatch() {
     RunLoop.main.run(until: Date().addingTimeInterval(8))
     print("\(n) événement(s) en 8 s")
 }
+
+/// ClaudeQuota --check-update : interroge GitHub comme le fait le bouton et affiche le résultat.
+func runCheckUpdate() {
+    let u = Updater()
+    u.check()
+    let t0 = Date()
+    while u.state == .idle || u.state == .checking, Date().timeIntervalSince(t0) < 20 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    print("version installée : \(Updater.currentCommit.isEmpty ? "(inconnue)" : Updater.currentCommit)")
+    print("résultat : \(u.state)")
+}
+
+/// ClaudeQuota --update-selftest <dossier> : teste l'analyse de la release et le remplacement de l'app
+/// (sur une copie dans <dossier>, sans toucher à l'app installée).
+func runUpdateSelftest(dir: String) {
+    var ok = true
+    func check(_ name: String, _ cond: Bool) { print((cond ? "OK   " : "ÉCHEC"), name); if !cond { ok = false } }
+
+    // --- analyse de la réponse GitHub
+    let sha = String(repeating: "ab", count: 32)
+    let good = "https://github.com/\(Updater.repo)/releases/download/latest/ClaudeQuota-macOS.zip"
+    func json(body: String, url: String, name: String = "ClaudeQuota-macOS.zip") -> Data {
+        let o: [String: Any] = ["body": body, "assets": [["name": name, "browser_download_url": url]]]
+        return try! JSONSerialization.data(withJSONObject: o)
+    }
+    let body = "commit: 0123456789abcdef0123456789abcdef01234567\nsha256: \(sha)\n\nVersion automatique."
+    let r = Updater.parse(json(body: body, url: good))
+    check("release valide lue", r?.commit == "0123456789abcdef0123456789abcdef01234567" && r?.sha256 == sha)
+    check("URL d'un autre hôte refusée", Updater.parse(json(body: body, url: "https://evil.example.com/\(Updater.repo)/releases/download/latest/ClaudeQuota-macOS.zip")) == nil)
+    check("URL d'un autre dépôt refusée", Updater.parse(json(body: body, url: "https://github.com/autre/depot/releases/download/latest/ClaudeQuota-macOS.zip")) == nil)
+    check("URL http refusée", Updater.parse(json(body: body, url: good.replacingOccurrences(of: "https", with: "http"))) == nil)
+    check("somme invalide refusée", Updater.parse(json(body: "commit: 0123456\nsha256: xyz", url: good)) == nil)
+    check("asset absent refusé", Updater.parse(json(body: body, url: good, name: "autre.zip")) == nil)
+    check("corps vide refusé", Updater.parse(json(body: "", url: good)) == nil)
+    if let r = r {
+        check("même commit → à jour", !Updater.isNewer(r, than: "0123456789abcdef0123456789abcdef01234567"))
+        check("commit court identique → à jour", !Updater.isNewer(r, than: "0123456"))
+        check("autre commit → mise à jour", Updater.isNewer(r, than: "fb6b233"))
+        check("version inconnue → mise à jour", Updater.isNewer(r, than: ""))
+    }
+
+    // --- remplacement de l'app : copie de l'app courante comme « nouvelle version », cible factice avec un marqueur
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath: dir).appendingPathComponent("selftest-\(UUID().uuidString.prefix(6))")
+    let extrait = root.appendingPathComponent("work/extrait")
+    let target = root.appendingPathComponent("cible/Claude Quota.app")
+    do {
+        try fm.createDirectory(at: extrait, withIntermediateDirectories: true)
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        try "ANCIENNE".write(to: target.appendingPathComponent("marqueur.txt"), atomically: true, encoding: .utf8)
+        let newApp = extrait.appendingPathComponent("Claude Quota.app")
+        try Updater.run("/usr/bin/ditto", [Bundle.main.bundleURL.path, newApp.path])
+        try Updater.run("/usr/bin/codesign", ["--verify", "--deep", newApp.path])
+        check("codesign valide sur la copie", true)
+        try Updater.swap(newApp: newApp, target: target, relaunch: false, waitFor: 999_999)   // pid inexistant : pas d'attente
+        Thread.sleep(forTimeInterval: 3)
+        check("app remplacée (exécutable présent)", fm.fileExists(atPath: target.appendingPathComponent("Contents/MacOS/ClaudeQuota").path))
+        check("ancien contenu retiré", !fm.fileExists(atPath: target.appendingPathComponent("marqueur.txt").path))
+        check("sauvegarde .ancienne nettoyée", !fm.fileExists(atPath: target.path + ".ancienne"))
+        check("dossier temporaire nettoyé", !fm.fileExists(atPath: root.appendingPathComponent("work").path))
+    } catch {
+        check("remplacement : \(error)", false)
+    }
+    try? fm.removeItem(at: root)
+    print(ok ? "TOUT EST OK" : "DES TESTS ONT ÉCHOUÉ")
+}

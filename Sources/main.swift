@@ -1,0 +1,18 @@
+// Point d'entrée : modes de contrôle (--scan, --snapshot) ou lancement normal de l'app.
+import SwiftUI
+import AppKit
+
+if CommandLine.arguments.contains("--scan") { runScan(); exit(0) }
+if CommandLine.arguments.contains("--watch") { runWatch(); exit(0) }
+
+if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+    Store.snapshotMode = true
+    if #available(macOS 14, *) { MainActor.assumeIsolated { runSnapshots(dir: CommandLine.arguments[i + 1]) } }
+    else { print("--snapshot demande macOS 14 ou plus") }
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

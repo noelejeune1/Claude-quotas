@@ -14,6 +14,7 @@ final class Store: ObservableObject {
     @Published var sessions: [SessionInfo] = []
     @Published var detailTab = 0
     @Published var lastUpdate = ""
+    @Published var real = RealData()          // vraies limites lues dans ~/.claude/claude-quota
     private let scanner = LogScanner()
     let updater = Updater()
     private var refreshing = false
@@ -91,7 +92,7 @@ final class Store: ObservableObject {
                 spent = pct * m.budget
                 tokens = useTok ? Int(pct * limitTok)
                                 : Int(spent / max(0.0001, (m.inRate + m.outRate) / 2) * 1_000_000)
-            case .live:
+            case .live, .real:       // en mode réel, ces lignes servent au détail des tokens par modèle
                 let u = usage[m.id] ?? Usage()
                 spent = cost(m, u)
                 tokens = u.total
@@ -126,14 +127,42 @@ final class Store: ObservableObject {
                    tokens: tokens, spentText: eur(spent), leftText: eur(max(0, budget - spent)))
     }
 
-    /// Les trois anneaux : Opus, Sonnet, global.
+    var isReal: Bool { settings.source == .real }
+
+    /// Les trois limites réelles : fenêtre 5 h, fenêtre 7 jours, contexte de la dernière session.
+    var realRows: [Row] {
+        func row(_ id: String, _ name: String, _ color: String, _ pct: Double?, _ tokens: Int, _ note: String) -> Row {
+            let cfg = ModelCfg(id: id, name: name, match: "", budget: 0, inRate: 0, outRate: 0,
+                               manualPercent: 0, colorHex: color)
+            var r = Row(cfg: cfg, pct: (pct ?? 0) / 100, spent: 0, left: 0, tokens: tokens,
+                        spentText: pct.map { String(format: "%.0f%%", $0) } ?? "–",
+                        leftText: pct.map { String(format: "%.0f%%", max(0, 100 - $0)) } ?? "–")
+            r.note = note
+            r.unknown = pct == nil
+            return r
+        }
+        func note(_ w: LimitWindow?) -> String {
+            guard let w = w else { return "" }
+            return w.didReset ? "remise à zéro" : (w.resetsAt == nil ? "" : "↻ " + untilStr(w.resetsAt))
+        }
+        let c = real.latestContext
+        return [row("r5h", "Session 5 h", "#B58CFF", real.fiveHour?.percent, 0, note(real.fiveHour)),
+                row("r7d", "Semaine 7 j", "#F26B6B", real.sevenDay?.percent, 0, note(real.sevenDay)),
+                row("rctx", "Contexte", "#4FE3C1", c?.percent, c?.tokens ?? 0, c.map { tokStr($0.tokens) } ?? "")]
+    }
+
+    /// Les trois anneaux : en mode réel 5 h, 7 j, contexte ; sinon Opus, Sonnet, global.
     var ringRows: [Row] {
+        if isReal { return realRows }
         let r = rows
         return Store.order.compactMap { id in r.first { $0.id == id } } + [globalRow]
     }
 
+    var effectiveRingMode: RingMode { isReal ? .percent : settings.ringMode }
+
     var dotColor: Color {
-        let p = globalRow.pct
+        // En mode réel, la limite la plus proche d'être atteinte donne la couleur.
+        let p = isReal ? realRows.prefix(2).map { $0.pct }.max() ?? 0 : globalRow.pct
         return p >= 1 ? Color(hex: "#F26B6B") : (p >= 0.8 ? Color(hex: "#FFB547") : Color(hex: "#4FE3C1"))
     }
 
@@ -147,7 +176,7 @@ final class Store: ObservableObject {
         return barHover ? .rings : .dot
     }
 
-    var spentLabel: String { settings.limitBasis == .tokens ? "Consommé" : "Dépensé" }
+    var spentLabel: String { isReal ? "Utilisé" : (settings.limitBasis == .tokens ? "Consommé" : "Dépensé") }
 
     var wantOpen: Bool { barHover || hoveredID != nil || pinnedID != nil || detailOpen }
     var barShown: Bool { Store.snapshotMode ? wantOpen : barVisible }
@@ -179,7 +208,7 @@ final class Store: ObservableObject {
         }
     }
 
-    var rowH: CGFloat { settings.ringMode == .euroPercent ? 82 : 70 }
+    var rowH: CGFloat { effectiveRingMode == .euroPercent ? 82 : 70 }
 
     /// Bulle affichée : l'anneau survolé, sinon l'anneau épinglé (pas dans le panneau détaillé).
     var cardID: String? { detailOpen ? nil : (hoveredID ?? pinnedID) }
@@ -267,7 +296,9 @@ final class Store: ObservableObject {
         let cfgs = settings.models
         queue.async { [scanner] in
             let r = scanner.scan(periodStart: periodStart, cfgs: cfgs)
+            let limits = LimitsReader.read()
             DispatchQueue.main.async {
+                self.real = limits
                 self.usage = r.usage
                 self.sessions = r.sessions
                 let f = DateFormatter()

@@ -31,12 +31,26 @@ import CoreServices
     s.pinnedID = nil; s.hoveredID = nil; s.detailOpen = true; shot("4-detail")
     s.detailTab = 1; shot("5-sessions")
     s.detailTab = 0; s.settings.limitBasis = .tokens; shot("6-tokens")
+
+    // Mode réel, avec les mesures présentes sur cette machine
+    s.settings.source = .real
+    s.real = LimitsReader.read()
+    s.refresh()
+    RunLoop.main.run(until: Date().addingTimeInterval(3))
+    shot("7-reel")
+    s.detailTab = 1; shot("8-reel-sessions")
+    s.detailTab = 0; s.detailOpen = false; s.barHover = true; s.hoveredID = "r7d"; shot("9-reel-bulle")
 }
 
 /// ClaudeQuota --scan : affiche ce que l'app lit dans les logs (pour vérifier sans interface).
 func runScan() {
     let cfgs = Settings.defaultModels
     let t0 = Date()
+    let real = LimitsReader.read()
+    for (n, w) in [("5 h", real.fiveHour), ("7 j", real.sevenDay)] {
+        print("limite \(n) : " + (w.map { "\($0.percent) % · remise à zéro dans \(untilStr($0.resetsAt))" } ?? "pas de mesure"))
+    }
+    if let c = real.latestContext { print("contexte : \(c.percent ?? 0) % (\(c.tokens) tok sur \(c.window))") }
     let sc = LogScanner()
     let r = sc.scan(periodStart: Period.today.start, cfgs: cfgs)
     let t1 = Date()
@@ -46,7 +60,7 @@ func runScan() {
     print(String(format: "1er passage %.2f s · 2e passage (cache) %.2f s", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1)))
     for c in cfgs { let u = r.usage[c.id] ?? Usage(); print("\(c.name): \(u.total) tokens · \(eur(entryCost(c, u)))") }
     let f = DateFormatter(); f.dateFormat = "HH:mm"
-    for x in r.sessions { print("session \(x.project) \(f.string(from: x.start))–\(f.string(from: x.end)) \(x.tokens) tok \(eur(x.cost)) \(x.models) \(x.isLive ? "EN COURS" : "")") }
+    for x in r.sessions { print("session \(x.project) \(f.string(from: x.start))–\(f.string(from: x.end)) \(x.tokens) tok \(eur(x.cost)) \(x.models) \(x.isLive ? "EN COURS" : "") compactages: \(x.compactions) (-\(x.droppedTokens))") }
 }
 
 /// ClaudeQuota --watch : écoute les logs 8 secondes et affiche chaque événement reçu.

@@ -15,6 +15,14 @@ struct LogEntry {
     let key: String
 }
 
+/// Un compactage de conversation, tel que noté par Claude Code dans le log.
+struct CompactEvent {
+    let ts: Date
+    let session: String
+    let dropped: Int
+    let key: String
+}
+
 struct SessionInfo: Identifiable {
     let id: String
     var project: String
@@ -24,6 +32,8 @@ struct SessionInfo: Identifiable {
     var cost = 0.0
     var models: [String] = []     // ids de modèles, du plus utilisé au moins utilisé
     var messages = 0
+    var compactions = 0
+    var droppedTokens = 0         // tokens retirés du contexte par les compactages
     var isLive: Bool { end.timeIntervalSinceNow > -300 }
 }
 
@@ -47,9 +57,10 @@ final class LogScanner {
                 home.appendingPathComponent(".config/claude/projects")]
     }
 
-    private struct Cached { let mtime: Date; let size: Int; let entries: [LogEntry] }
+    private struct Cached { let mtime: Date; let size: Int; let entries: [LogEntry]; let compacts: [CompactEvent] }
     private var cache: [String: Cached] = [:]
     private static let usageNeedle = Data("\"usage\"".utf8)
+    private static let compactNeedle = Data("compact_boundary".utf8)
 
     func scan(periodStart: Date, cfgs: [ModelCfg]) -> ScanResult {
         let dayStart = Calendar.current.startOfDay(for: Date())
@@ -58,6 +69,7 @@ final class LogScanner {
         var seen = Set<String>()
         var latest: [String: LogEntry] = [:]
         var files = 0
+        var compacts: [String: CompactEvent] = [:]
 
         for root in Self.roots {
             guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey], options: []) else { continue }
@@ -65,13 +77,16 @@ final class LogScanner {
                 let rv = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
                 guard let m = rv?.contentModificationDate, m >= cut else { continue }
                 let size = rv?.fileSize ?? 0
-                let entries: [LogEntry]
+                let parsed: Cached
                 if let c = cache[url.path], c.mtime == m, c.size == size {
-                    entries = c.entries
+                    parsed = c
                 } else {
-                    entries = parse(url)
-                    cache[url.path] = Cached(mtime: m, size: size, entries: entries)
+                    let p = parse(url)
+                    parsed = Cached(mtime: m, size: size, entries: p.entries, compacts: p.compacts)
+                    cache[url.path] = parsed
                 }
+                let entries = parsed.entries
+                for c in parsed.compacts where c.ts >= dayStart { compacts[c.key] = c }
                 seen.insert(url.path)
                 files += 1
                 for e in entries where e.ts >= cut { latest[e.key] = e }   // dernière version = tokens finaux
@@ -100,6 +115,10 @@ final class LogScanner {
                 modelTokens[e.session, default: [:]][cfg.id, default: 0] += e.usage.total
             }
         }
+        for c in compacts.values where sess[c.session] != nil {
+            sess[c.session]!.compactions += 1
+            sess[c.session]!.droppedTokens += c.dropped
+        }
         res.sessions = sess.values.map { s -> SessionInfo in
             var s = s
             s.models = (modelTokens[s.id] ?? [:]).sorted { $0.value > $1.value }.map { $0.key }
@@ -108,12 +127,24 @@ final class LogScanner {
         return res
     }
 
-    private func parse(_ url: URL) -> [LogEntry] {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
+    private func parse(_ url: URL) -> (entries: [LogEntry], compacts: [CompactEvent]) {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return ([], []) }
+        var compacts: [CompactEvent] = []
         let folder = url.deletingLastPathComponent().lastPathComponent
         let fileSession = url.deletingPathExtension().lastPathComponent
         var out: [LogEntry] = []
         for line in data.split(separator: 10, omittingEmptySubsequences: true) {
+            if line.firstRange(of: Self.compactNeedle) != nil,
+               let o = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+               o["subtype"] as? String == "compact_boundary",
+               let ts = o["timestamp"] as? String, let date = Store.iso.date(from: ts) ?? Store.iso2.date(from: ts) {
+                let meta = o["compactMetadata"] as? [String: Any]
+                let pre = meta?["preTokens"] as? Int ?? 0, post = meta?["postTokens"] as? Int ?? 0
+                compacts.append(CompactEvent(ts: date, session: (o["sessionId"] as? String) ?? fileSession,
+                                             dropped: post > 0 ? max(0, pre - post) : 0,
+                                             key: (o["uuid"] as? String) ?? ts))
+                continue
+            }
             if line.firstRange(of: Self.usageNeedle) == nil { continue }   // ignore vite les lignes sans tokens
             guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                   let msg = obj["message"] as? [String: Any],
@@ -132,7 +163,7 @@ final class LogScanner {
             let key = (msg["id"] as? String ?? UUID().uuidString) + "|" + (obj["requestId"] as? String ?? "")
             out.append(LogEntry(ts: date, model: model, usage: us, session: session, project: project, key: key))
         }
-        return out
+        return (out, compacts)
     }
 }
 
@@ -148,7 +179,7 @@ final class LogWatcher {
 
     func start() {
         guard stream == nil else { return }
-        let paths = LogScanner.roots.map { $0.path }.filter { FileManager.default.fileExists(atPath: $0) }
+        let paths = (LogScanner.roots + [LimitsReader.dir]).map { $0.path }.filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { return }
         var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                        retain: nil, release: nil, copyDescription: nil)

@@ -1,0 +1,5 @@
+{
+  "name": "quota-tools",
+  "owner": { "name": "Claude Quota contributors" },
+  "plugins": [{ "name": "quota-bridge", "source": "./mod" }]
+}

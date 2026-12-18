@@ -49,31 +49,33 @@ struct SettingsView: View {
         case .demo: return "Valeurs d'exemple pour tester l'affichage."
         case .manual: return "Tu saisis toi-même le % de chaque modèle (onglet Coûts des tokens)."
         case .live: return "Estimation calculée depuis tes logs Claude Code (~/.claude/projects) : tokens × tarifs, comparés au budget que tu fixes par modèle."
+        case .real: return "Les vraies limites de ton compte (5 h et 7 jours) et le contexte, tels que Claude Code les reçoit."
         }
     }
 
     var barTab: some View {
         VStack(alignment: .leading, spacing: 20) {
-            group("Afficher sur les anneaux") {
+            if !store.isReal { group("Afficher sur les anneaux") {
                 Picker("", selection: $store.settings.ringMode) {
                     ForEach(RingMode.allCases) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
-            }
+            } }
             group("Données") {
                 Picker("", selection: $store.settings.source) {
                     ForEach(DataSource.allCases) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
                 Text(sourceHelp).font(.caption).foregroundColor(.secondary)
+                if store.isReal { connector }
                 if store.settings.source == .live && !store.status.isEmpty {
                     Text(store.status).font(.caption).foregroundColor(.secondary)
                 }
             }
-            group("Période") {
+            if !store.isReal { group("Période") {
                 Picker("", selection: $store.settings.period) {
                     ForEach(Period.allCases) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
-            }
-            group("Limite des anneaux") {
+            } }
+            if !store.isReal { group("Limite des anneaux") {
                 Picker("", selection: $store.settings.limitBasis) {
                     ForEach(LimitBasis.allCases) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
@@ -81,7 +83,7 @@ struct SettingsView: View {
                      ? "Les anneaux comparent ce que tu as dépensé (€) au budget de chaque modèle."
                      : "Les anneaux comparent les tokens consommés (entrée + sortie + cache) au plafond de chaque modèle. Les plafonds se règlent dans « Coûts des tokens ».")
                     .font(.caption).foregroundColor(.secondary)
-            }
+            } }
             group("Côté de l'écran") {
                 Picker("", selection: $store.settings.edge) {
                     ForEach(Edge.allCases) { Text($0.label).tag($0) }
@@ -92,6 +94,31 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
+    }
+
+    static let installCommand = "/plugin install quota-bridge --marketplace \(Updater.repo)"
+
+    /// État du connecteur et commande pour l'installer.
+    @ViewBuilder var connector: some View {
+        if let m = store.real.measuredAt {
+            Label("Connecteur actif. Dernière mesure il y a \(untilStr(Date(), now: m)).", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundColor(Color(hex: "#4FE3C1"))
+        } else {
+            Label("Aucune mesure pour l'instant : installe le connecteur.", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundColor(.orange)
+        }
+        Text("Dans un terminal, lance Claude Code puis tape cette commande (une seule fois) :")
+            .font(.caption).foregroundColor(.secondary)
+        HStack {
+            Text(SettingsView.installCommand).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+            Spacer()
+            Button("Copier") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(SettingsView.installCommand, forType: .string)
+            }
+        }
+        Text("Les chiffres se mettent à jour quand Claude Code répond. L'usage fait sur claude.ai compte dans les mêmes limites, mais n'apparaît qu'à la réponse suivante de Claude Code.")
+            .font(.caption).foregroundColor(.secondary)
     }
 
     func field(_ title: String, _ b: Binding<Double>) -> some View {

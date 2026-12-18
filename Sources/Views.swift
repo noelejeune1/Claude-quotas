@@ -101,7 +101,7 @@ struct RingView: View {
     @ViewBuilder var label: some View {
         switch mode {
         case .percent:
-            Text(pctStr(row.pct)).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
+            Text(row.unknown ? "–" : pctStr(row.pct)).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
         case .euroPercent:
             VStack(spacing: 0) {
                 Text(eur(row.spent)).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
@@ -123,8 +123,9 @@ struct CardContent: View {
         let pinned = store.pinnedID == row.id
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Text(row.cfg.name).font(.system(size: 13, weight: .semibold))
+                Text(row.cfg.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
                 Spacer(minLength: 4)
+                Text(row.note).font(.system(size: 10)).foregroundColor(.white.opacity(0.6)).lineLimit(1).fixedSize()
                 Button(action: { store.pinnedID = pinned ? nil : row.id }) {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 11))
@@ -160,6 +161,10 @@ struct DetailView: View {
 
     var footnote: String {
         switch store.settings.source {
+        case .real:
+            guard let m = store.real.measuredAt else { return "Connecteur non installé : voir Réglages › Barre." }
+            let age = Int(-m.timeIntervalSinceNow / 60)
+            return "Mesuré par Claude Code " + (age < 1 ? "à l'instant." : "il y a \(untilStr(Date(), now: m)).")
         case .demo: return "Valeurs de démonstration."
         case .manual: return "Pourcentages saisis à la main dans les réglages."
         case .live: return store.status.isEmpty ? "Estimation d'après tes logs Claude Code." : "En direct · " + store.status
@@ -215,16 +220,65 @@ struct DetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(rim, lineWidth: 1.4))
     }
 
-    var quotasTab: some View {
+    var periodChips: some View {
+        HStack(spacing: 6) {
+            ForEach(Period.allCases) { p in
+                chip(p.label, on: store.settings.period == p) { store.settings.period = p }
+            }
+        }
+    }
+
+    /// Mode réel : les limites du compte (en %), puis les tokens réellement consommés par modèle (logs).
+    var realTab: some View {
+        let limits = store.realRows
+        let models = store.rows.filter { $0.tokens > 0 }
+        return VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 8) {
+                GridRow {
+                    Text("Limite").gridColumnAlignment(.leading)
+                    Text("Utilisé"); Text("Restant"); Text("Remise à zéro")
+                }
+                .font(.caption).foregroundColor(.white.opacity(0.5))
+                ForEach(limits) { r in
+                    GridRow {
+                        markRow(r)
+                        Text(r.spentText); Text(r.leftText)
+                        Text(r.id == "rctx" ? (r.note.isEmpty ? "–" : r.note + " tok")
+                                            : (r.note.isEmpty ? "–" : r.note.replacingOccurrences(of: "↻ ", with: "dans ")))
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                }
+            }
+            .font(.system(size: 13))
+            Divider().overlay(Color.white.opacity(0.15))
+            Text("Tokens consommés").font(.caption).foregroundColor(.white.opacity(0.5))
+            periodChips
+            if models.isEmpty {
+                Text("Aucun sur cette période.").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+            }
+            ForEach(models) { r in
+                HStack {
+                    markRow(r)
+                    Spacer()
+                    Text(tokStr(r.tokens) + " tok")
+                }
+                .font(.system(size: 13))
+            }
+            Spacer(minLength: 0)
+            Text(footnote).font(.caption).foregroundColor(.white.opacity(0.45))
+        }
+    }
+
+    @ViewBuilder var quotasTab: some View {
+        if store.isReal { realTab } else { estimateTab }
+    }
+
+    var estimateTab: some View {
         let rows = store.rows
         let total = store.globalRow
         return VStack(alignment: .leading, spacing: 14) {
             if store.settings.source == .live {
-                HStack(spacing: 6) {
-                    ForEach(Period.allCases) { p in
-                        chip(p.label, on: store.settings.period == p) { store.settings.period = p }
-                    }
-                }
+                periodChips
             }
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 9) {
                 GridRow {
@@ -256,6 +310,20 @@ struct DetailView: View {
         return m >= 60 ? "\(m / 60) h \(String(format: "%02d", m % 60))" : "\(m) min"
     }
 
+    /// « Contexte 45 % · 2 compactages (−337k) »
+    func sessionExtra(_ s: SessionInfo) -> String {
+        var parts: [String] = []
+        if let p = store.real.contexts[s.id]?.percent, store.settings.source != .demo {
+            parts.append(String(format: "Contexte %.0f%%", p))
+        }
+        if s.compactions > 0 {
+            var t = "\(s.compactions) compactage\(s.compactions > 1 ? "s" : "")"
+            if s.droppedTokens > 0 { t += " (−\(tokStr(s.droppedTokens)))" }
+            parts.append(t)
+        }
+        return parts.joined(separator: " · ")
+    }
+
     func sessionRow(_ s: SessionInfo) -> some View {
         let main = store.settings.models.first { $0.id == s.models.first }
         let names = s.models.compactMap { id in store.settings.models.first { $0.id == id }?.name.replacingOccurrences(of: "Claude ", with: "") }
@@ -272,6 +340,10 @@ struct DetailView: View {
                 }
                 Text("\(DetailView.hm.string(from: s.start)) – \(DetailView.hm.string(from: s.end)) · \(duration(s)) · \(names.joined(separator: " + "))")
                     .font(.caption).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                let extra = sessionExtra(s)
+                if !extra.isEmpty {
+                    Text(extra).font(.caption).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                }
             }
             Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 2) {
@@ -347,7 +419,7 @@ struct RingRow: View {
     let right: Bool
 
     var body: some View {
-        RingView(row: row, mode: store.settings.ringMode)
+        RingView(row: row, mode: store.effectiveRingMode)
             .frame(height: store.rowH)
             .scaleEffect(store.isGrown ? 1 : 0.2, anchor: right ? .trailing : .leading)
             .opacity(store.isGrown ? 1 : 0)

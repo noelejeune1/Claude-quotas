@@ -19,13 +19,14 @@ enum RingMode: String, Codable, CaseIterable, Identifiable {
 }
 
 enum DataSource: String, Codable, CaseIterable, Identifiable {
-    case demo, manual, live
+    case real, live, manual, demo
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .real: return "Réel"
         case .demo: return "Démo"
         case .manual: return "Manuel"
-        case .live: return "Live"
+        case .live: return "Estimation"
         }
     }
 }
@@ -100,7 +101,8 @@ struct ModelCfg: Codable, Identifiable, Hashable {
 
 struct Settings: Codable {
     var ringMode: RingMode = .percent
-    var source: DataSource = .live
+    var source: DataSource = .real
+    var schema = 2                   // version du format des réglages
     var period: Period = .d7
     var edge: Edge = .right
     var limitBasis: LimitBasis = .euro
@@ -112,7 +114,9 @@ struct Settings: Codable {
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         ringMode = try c.decodeIfPresent(RingMode.self, forKey: .ringMode) ?? .percent
-        source = try c.decodeIfPresent(DataSource.self, forKey: .source) ?? .live
+        source = try c.decodeIfPresent(DataSource.self, forKey: .source) ?? .real
+        // Avant la version 2, « live » désignait l'estimation, faute de mieux : on passe aux vraies limites.
+        if (try c.decodeIfPresent(Int.self, forKey: .schema) ?? 1) < 2 && source == .live { source = .real }
         period = try c.decodeIfPresent(Period.self, forKey: .period) ?? .d7
         edge = try c.decodeIfPresent(Edge.self, forKey: .edge) ?? .right
         limitBasis = try c.decodeIfPresent(LimitBasis.self, forKey: .limitBasis) ?? .euro
@@ -143,6 +147,8 @@ struct Row: Identifiable {
     let tokens: Int
     let spentText: String     // « €2.44 » ou « 1.2M » selon la limite choisie
     let leftText: String
+    var note = ""            // « remise à zéro dans… » (mode Réel)
+    var unknown = false      // pas encore de mesure : on affiche « – »
     var id: String { cfg.id }
 }
 

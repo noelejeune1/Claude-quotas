@@ -20,7 +20,25 @@ struct ContextInfo: Equatable {
     var updatedAt: Date
 }
 
+/// Dernier tour d'une session : en cours depuis `since`, ou terminé après `duration`.
+struct TurnInfo: Equatable {
+    var sessionId: String
+    var project: String
+    var running: Bool
+    var since: Date            // début du tour si en cours, fin sinon
+    var duration: TimeInterval?
+}
+
 struct RealData: Equatable {
+    var turns: [String: TurnInfo] = [:]
+    var weekByDay: [String: Double] = [:]        // points de % de la limite 7 j consommés chaque jour
+    var usualTurn: TimeInterval? = nil           // durée médiane des derniers tours
+
+    var runningTurns: [TurnInfo] { turns.values.filter { $0.running }.sorted { $0.since < $1.since } }
+    var todayOfWeek: Double? {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        return weekByDay[f.string(from: Date())]
+    }
     var fiveHour: LimitWindow? = nil
     var sevenDay: LimitWindow? = nil
     var contexts: [String: ContextInfo] = [:]     // par identifiant de session
@@ -64,6 +82,21 @@ enum LimitsReader {
             if now.timeIntervalSince(u) > 7 * 86400 { try? fm.removeItem(at: url); continue }   // ménage
             out.contexts[id] = ContextInfo(percent: o["percent"] as? Double, tokens: t, window: w, updatedAt: u)
         }
+        out.weekByDay = (json(dir.appendingPathComponent("history.json"))?["days"] as? [String: Double]) ?? [:]
+        if let d = try? Data(contentsOf: dir.appendingPathComponent("durations.json")),
+           let list = (try? JSONSerialization.jsonObject(with: d)) as? [Double], !list.isEmpty {
+            out.usualTurn = list.sorted()[list.count / 2] / 1000
+        }
+        let turns = dir.appendingPathComponent("turns")
+        for url in (try? fm.contentsOfDirectory(at: turns, includingPropertiesForKeys: nil)) ?? [] where url.pathExtension == "json" {
+            guard let o = json(url), let id = o["sessionId"] as? String, let state = o["state"] as? String,
+                  let u = date(ms: o["updatedAt"]) else { continue }
+            // un tour « en cours » depuis plus de 6 h : la session a été fermée sans le terminer
+            if now.timeIntervalSince(u) > (state == "running" ? 6 * 3600 : 86400) { try? fm.removeItem(at: url); continue }
+            out.turns[id] = TurnInfo(sessionId: id, project: o["project"] as? String ?? "session",
+                                     running: state == "running", since: u,
+                                     duration: (o["durationMs"] as? Double).map { $0 / 1000 })
+        }
         return out
     }
 }
@@ -75,4 +108,23 @@ func untilStr(_ date: Date?, now: Date = Date()) -> String {
     if min < 60 { return "\(min) min" }
     if min < 24 * 60 { return "\(min / 60) h \(String(format: "%02d", min % 60))" }
     return "\(min / 1440) j \((min % 1440) / 60) h"
+}
+
+/// « 45 s », « 3 min 20 », « 1 h 05 »
+func spanStr(_ t: TimeInterval) -> String {
+    let s = max(0, Int(t))
+    if s < 60 { return "\(s) s" }
+    if s < 3600 { return "\(s / 60) min \(String(format: "%02d", s % 60))" }
+    return "\(s / 3600) h \(String(format: "%02d", s % 3600 / 60))"
+}
+
+/// Le temps d'un tour : écoulé, puis reste probable d'après la durée habituelle (une estimation, pas une promesse).
+func turnStr(_ t: TurnInfo, usual: TimeInterval?, now: Date) -> String {
+    if !t.running { return t.duration.map { "Prêt, fait en \(spanStr($0))" } ?? "Prêt" }
+    let elapsed = now.timeIntervalSince(t.since)
+    var out = "En cours depuis \(spanStr(elapsed))"
+    if let u = usual {
+        out += elapsed < u ? " · encore ≈ \(spanStr(u - elapsed))" : " · plus long que d'habitude"
+    }
+    return out
 }

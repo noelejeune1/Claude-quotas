@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { merge } from './hooks/register'
+import { merge, track } from './hooks/register'
 
 const NOW = Date.parse('2026-12-18T10:00:00Z')
 const R = '2026-12-18T12:00:00Z'
@@ -44,8 +44,14 @@ test('les limites et le contexte sont écrits dans ~/.claude/claude-quota', asyn
     changed: ['rateLimits', 'context'],
   })
 
-  const paths = Object.keys(written).sort()
-  expect(paths.length).toBe(2)
-  expect(paths[0]?.endsWith('/.claude/claude-quota/limits.json')).toBe(true)
-  expect(paths[1]?.endsWith('/.claude/claude-quota/sessions/abc.json')).toBe(true)
+  const names = Object.keys(written).map(p => p.split('/.claude/claude-quota/')[1]).sort()
+  expect(names).toEqual(['history.json', 'limits.json', 'sessions/abc.json'])
+})
+
+test('la consommation du jour additionne les hausses, remise à zéro comprise', async () => {
+  const w = (percentUsed: number, resetsAt: string) => ({ percentUsed, resetsAt, measuredAt: NOW })
+  let h = track({ days: {} }, w(10, R), '2026-12-18')
+  h = track(h, w(14, R), '2026-12-18')
+  h = track(h, w(3, '2026-12-25T12:00:00Z'), '2026-12-18')
+  expect(h.days['2026-12-18']).toBe(7)
 })

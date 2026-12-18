@@ -33,6 +33,8 @@ cp Info.plist "$APP/Contents/Info.plist"
 COMMIT="${CQ_COMMIT:-$(git rev-parse HEAD 2>/dev/null)}"
 if [ -n "$COMMIT" ]; then
   /usr/libexec/PlistBuddy -c "Add :CQCommit string $COMMIT" "$APP/Contents/Info.plist"
+  DATE="$(git show -s --format=%ct "$COMMIT" 2>/dev/null)"
+  [ -n "$DATE" ] && /usr/libexec/PlistBuddy -c "Add :CQCommitDate string $DATE" "$APP/Contents/Info.plist"
 fi
 cp AppIcon.icns ClaudeLogo.png "$APP/Contents/Resources/"
 codesign --force --sign - "$APP" 2>&1 | grep -v "replacing existing signature"

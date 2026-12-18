@@ -35,7 +35,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHA256=$(shasum -a 256 ClaudeQuota-macOS.zip | cut -d' ' -f1)
-          printf 'commit: %s\nsha256: %s\n\nVersion automatique du dernier push sur main.\n' "$GITHUB_SHA" "$SHA256" > notes.txt
+          DATE=$(git show -s --format=%ct "$GITHUB_SHA")
+          printf 'commit: %s\ndate: %s\nsha256: %s\n\nVersion automatique du dernier push sur main.\n' "$GITHUB_SHA" "$DATE" "$SHA256" > notes.txt
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest ClaudeQuota-macOS.zip \

@@ -1,5 +1,5 @@
 {
   "name": "quota-bridge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Enregistre en local les vraies limites (5 h, 7 j) et le contexte donnés par Claude Code, pour l'app Claude Quota"
 }

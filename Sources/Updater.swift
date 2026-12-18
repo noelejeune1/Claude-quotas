@@ -25,6 +25,7 @@ struct ReleaseInfo: Equatable {
     var commit: String
     var sha256: String
     var zipURL: URL
+    var date: Int = 0          // date du commit (secondes) ; 0 pour les anciennes releases
 }
 
 final class Updater: ObservableObject {
@@ -39,6 +40,7 @@ final class Updater: ObservableObject {
     static var currentCommit: String {
         (Bundle.main.object(forInfoDictionaryKey: "CQCommit") as? String) ?? ""
     }
+    static var commitDate: Int { Int((Bundle.main.object(forInfoDictionaryKey: "CQCommitDate") as? String) ?? "") ?? 0 }
     static var shortCommit: String { String(currentCommit.prefix(7)) }
     static var versionNumber: String { (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "?" }
 
@@ -71,12 +73,13 @@ final class Updater: ObservableObject {
               let s = asset["browser_download_url"] as? String, let url = URL(string: s),
               url.scheme == "https", url.host == "github.com",
               url.path.hasPrefix("/\(repo)/releases/download/") else { return nil }
-        return ReleaseInfo(commit: commit, sha256: sha, zipURL: url)
+        return ReleaseInfo(commit: commit, sha256: sha, zipURL: url, date: value("date").flatMap { Int($0) } ?? 0)
     }
 
     /// Vrai si la release publiée est différente de la version installée.
-    static func isNewer(_ r: ReleaseInfo, than current: String) -> Bool {
+    static func isNewer(_ r: ReleaseInfo, than current: String, builtFrom currentDate: Int = Updater.commitDate) -> Bool {
         let cur = current.lowercased()
+        if currentDate > 0 && r.date <= currentDate { return false }   // release plus ancienne que l'app
         if cur.isEmpty { return true }                       // version inconnue : on propose la mise à jour
         return !(r.commit.hasPrefix(cur) || cur.hasPrefix(r.commit))
     }

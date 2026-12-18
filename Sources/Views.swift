@@ -48,7 +48,7 @@ let ringColumn: CGFloat = 62
 let cardTextWidth: CGFloat = 156
 let cardWidth: CGFloat = 208
 let cardHeight: CGFloat = 84
-let detailHeight: CGFloat = 360
+let detailHeight: CGFloat = 450
 let cardOverlap: CGFloat = 46   // retrait du bord de la bulle par rapport au bord de la barre
 
 /// Logo Claude (ClaudeLogo.png dans Resources), teinté à la couleur voulue.
@@ -232,7 +232,8 @@ struct DetailView: View {
     var realTab: some View {
         let limits = store.realRows
         let models = store.rows.filter { $0.tokens > 0 }
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
+            ForEach(store.real.runningTurns.prefix(2), id: \.sessionId) { t in turnLine(t) }
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 8) {
                 GridRow {
                     Text("Limite").gridColumnAlignment(.leading)
@@ -251,7 +252,24 @@ struct DetailView: View {
             }
             .font(.system(size: 13))
             Divider().overlay(Color.white.opacity(0.15))
-            Text("Tokens consommés").font(.caption).foregroundColor(.white.opacity(0.5))
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Aujourd'hui").font(.caption).foregroundColor(.white.opacity(0.5))
+                    Text(store.real.todayOfWeek.map { String(format: "+%.0f%% de la semaine", $0) } ?? "–")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(tokStr(store.sessions.reduce(0) { $0 + $1.tokens }) + " tok")
+                        .font(.caption).foregroundColor(.white.opacity(0.65))
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Cette semaine (7 j)").font(.caption).foregroundColor(.white.opacity(0.5))
+                    Text(limits[1].unknown ? "–" : "\(limits[1].spentText) utilisés").font(.system(size: 13, weight: .semibold))
+                    Text(limits[1].note.replacingOccurrences(of: "↻ ", with: "remise à zéro dans "))
+                        .font(.caption).foregroundColor(.white.opacity(0.65))
+                }
+            }
+            Divider().overlay(Color.white.opacity(0.15))
+            Text("Tokens consommés par modèle").font(.caption).foregroundColor(.white.opacity(0.5))
             periodChips
             if models.isEmpty {
                 Text("Aucun sur cette période.").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
@@ -264,8 +282,27 @@ struct DetailView: View {
                 }
                 .font(.system(size: 13))
             }
+            if models.count > 0 {
+                HStack {
+                    Text("Total").fontWeight(.semibold)
+                    Spacer()
+                    Text(tokStr(models.reduce(0) { $0 + $1.tokens }) + " tok").fontWeight(.semibold)
+                }
+                .font(.system(size: 13))
+            }
             Spacer(minLength: 0)
             Text(footnote).font(.caption).foregroundColor(.white.opacity(0.45))
+        }
+    }
+
+    /// Temps du tour d'une session, rafraîchi chaque seconde.
+    func turnLine(_ t: TurnInfo, named: Bool = true) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            HStack(spacing: 6) {
+                Circle().fill(Color(hex: t.running ? "#FFB547" : "#4FE3C1")).frame(width: 6, height: 6)
+                Text((named ? t.project + " · " : "") + turnStr(t, usual: store.real.usualTurn, now: ctx.date))
+                    .font(.system(size: 11)).lineLimit(1)
+            }
         }
     }
 
@@ -340,6 +377,7 @@ struct DetailView: View {
                 }
                 Text("\(DetailView.hm.string(from: s.start)) – \(DetailView.hm.string(from: s.end)) · \(duration(s)) · \(names.joined(separator: " + "))")
                     .font(.caption).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                if let t = store.real.turns[s.id], store.settings.source != .demo { turnLine(t, named: false) }
                 let extra = sessionExtra(s)
                 if !extra.isEmpty {
                     Text(extra).font(.caption).foregroundColor(.white.opacity(0.5)).lineLimit(1)
@@ -355,9 +393,11 @@ struct DetailView: View {
 
     var sessionsTab: some View {
         let list = store.sessionsShown
+        let waiting = store.settings.source == .demo ? [] : store.real.runningTurns.filter { t in !list.contains { $0.id == t.sessionId } }
         let tokens = list.reduce(0) { $0 + $1.tokens }
         let cost = list.reduce(0.0) { $0 + $1.cost }
         return VStack(alignment: .leading, spacing: 12) {
+            ForEach(waiting, id: \.sessionId) { t in turnLine(t) }   // session tout juste lancée
             if list.isEmpty {
                 Spacer()
                 Text("Aucune session Claude Code aujourd'hui.")

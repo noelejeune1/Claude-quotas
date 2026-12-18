@@ -31,6 +31,58 @@ export function merge(old: Limits | null, rates: SessionMeasureInput['rateLimits
   return { updatedAt: now, windows }
 }
 
+/** Consommation de la limite hebdomadaire, jour par jour : somme des hausses entre deux mesures. */
+export type History = { last?: Win; days: Record<string, number> }
+
+export function track(h: History, w: Win, day: string): History {
+  const last = h.last
+  let added = 0
+  if (last) {
+    const sameWindow = Math.abs(Date.parse(w.resetsAt ?? '') - Date.parse(last.resetsAt ?? '')) <= SAME_WINDOW_MS
+    added = sameWindow ? Math.max(0, w.percentUsed - last.percentUsed) : w.percentUsed
+  }
+  const days = { ...h.days, [day]: Math.round(((h.days[day] ?? 0) + added) * 10) / 10 }
+  const kept = Object.fromEntries(Object.entries(days).sort().slice(-14))
+  return { last: w, days: kept }
+}
+
+/** Jour local AAAA-MM-JJ. */
+export function dayOf(ms: number): string {
+  const d = new Date(ms)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+async function readJson<T>($: EngineInterface, path: string): Promise<T | null> {
+  try {
+    return JSON.parse(String(await $.fs.read(path))) as T
+  } catch {
+    return null // pas encore de fichier
+  }
+}
+
+/** Tour en cours ou terminé, pour l'affichage du temps dans l'app. */
+async function saveTurn($: EngineInterface, turn: { state: 'running' | 'done'; durationMs?: number }): Promise<void> {
+  try {
+    const home = await $.env.get('HOME')
+    if (!home) return
+    const dir = `${home}/.claude/claude-quota`
+    const now = await $.clock.now()
+    const id = await $.session.id()
+    const cwd = await $.session.cwd()
+    await $.fs.write(
+      `${dir}/turns/${id}.json`,
+      JSON.stringify({ sessionId: id, project: cwd.split('/').pop(), updatedAt: now, ...turn }),
+    )
+    if (turn.state === 'done' && turn.durationMs !== undefined) {
+      const past = (await readJson<number[]>($, `${dir}/durations.json`)) ?? []
+      await $.fs.write(`${dir}/durations.json`, JSON.stringify([...past, turn.durationMs].slice(-30)))
+    }
+  } catch {
+    // l'enregistrement ne doit jamais gêner la session
+  }
+}
+
 type Reading = Pick<SessionMeasureInput, 'context' | 'rateLimits'>
 
 async function save($: EngineInterface, u: Reading): Promise<void> {
@@ -41,13 +93,14 @@ async function save($: EngineInterface, u: Reading): Promise<void> {
     const now = await $.clock.now()
 
     if (u.rateLimits.length > 0) {
-      let old: Limits | null = null
-      try {
-        old = JSON.parse(String(await $.fs.read(`${dir}/limits.json`))) as Limits
-      } catch {
-        old = null // pas encore de fichier
+      const old = await readJson<Limits>($, `${dir}/limits.json`)
+      const merged = merge(old, u.rateLimits, now)
+      await $.fs.write(`${dir}/limits.json`, JSON.stringify(merged))
+      const week = merged.windows.seven_day
+      if (week) {
+        const h = (await readJson<History>($, `${dir}/history.json`)) ?? { days: {} }
+        await $.fs.write(`${dir}/history.json`, JSON.stringify(track(h, week, dayOf(now))))
       }
-      await $.fs.write(`${dir}/limits.json`, JSON.stringify(merge(old, u.rateLimits, now)))
     }
 
     if (u.context.tokens !== undefined) {
@@ -73,6 +126,17 @@ export const register: Register = on => {
     const result = await next(e)
     await save($, await $.session.usage())
     return result
+  })
+
+  // Les tours des sous-agents (agentId) font partie du tour principal : on ne suit que lui.
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) await saveTurn($, { state: 'running' })
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (!e.agentId) await saveTurn($, { state: 'done', durationMs: e.durationMs })
+    return next(e)
   })
 
   on('session.measure', async ($, e, next) => {

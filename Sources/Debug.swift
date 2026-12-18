@@ -37,6 +37,10 @@ import CoreServices
     s.real = LimitsReader.read()
     s.refresh()
     RunLoop.main.run(until: Date().addingTimeInterval(3))
+    // tour et historique d'exemple, pour voir la mise en page
+    s.real.turns = ["x": TurnInfo(sessionId: "x", project: "mon-site", running: true, since: Date().addingTimeInterval(-95), duration: nil)]
+    s.real.usualTurn = 180
+    s.real.weekByDay = ["\({ let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }())": 12]
     shot("7-reel")
     s.detailTab = 1; shot("8-reel-sessions")
     s.detailTab = 0; s.detailOpen = false; s.barHover = true; s.hoveredID = "r7d"; shot("9-reel-bulle")
@@ -108,10 +112,11 @@ func runUpdateSelftest(dir: String) {
     check("asset absent refusé", Updater.parse(json(body: body, url: good, name: "autre.zip")) == nil)
     check("corps vide refusé", Updater.parse(json(body: "", url: good)) == nil)
     if let r = r {
-        check("même commit → à jour", !Updater.isNewer(r, than: "0123456789abcdef0123456789abcdef01234567"))
-        check("commit court identique → à jour", !Updater.isNewer(r, than: "0123456"))
-        check("autre commit → mise à jour", Updater.isNewer(r, than: "fb6b233"))
-        check("version inconnue → mise à jour", Updater.isNewer(r, than: ""))
+        check("même commit → à jour", !Updater.isNewer(r, than: "0123456789abcdef0123456789abcdef01234567", builtFrom: 0))
+        check("commit court identique → à jour", !Updater.isNewer(r, than: "0123456", builtFrom: 0))
+        check("autre commit → mise à jour", Updater.isNewer(r, than: "fb6b233", builtFrom: 0))
+        check("release plus ancienne que l'app → rien", !Updater.isNewer(r, than: "fb6b233", builtFrom: 1_800_000_000))
+        check("version inconnue → mise à jour", Updater.isNewer(r, than: "", builtFrom: 0))
     }
 
     // --- remplacement de l'app : copie de l'app courante comme « nouvelle version », cible factice avec un marqueur

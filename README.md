@@ -8,22 +8,22 @@ Une petite barre macOS, collée au bord de l'écran, qui montre **combien de tok
 |---|---|---|
 | ![point](docs/point.png) | ![anneaux](docs/anneaux.png) | ![bulle](docs/bulle.png) |
 
-| Clic : quotas détaillés | Clic : sessions du jour | Limites en tokens |
+| Clic sur un anneau : quotas détaillés | Sessions du jour | Quotas indisponibles |
 |---|---|---|
-| ![quotas](docs/quotas.png) | ![sessions](docs/sessions.png) | ![tokens](docs/tokens.png) |
+| ![quotas](docs/quotas.png) | ![sessions](docs/sessions.png) | ![erreur](docs/erreur.png) |
 
 *(Captures avec des données de démonstration.)*
 
 ## Ce que ça fait
 
 - **Un simple point** au bord de l'écran. Il passe à l'orange à 80 % et au rouge à 100 % de ta limite la plus avancée.
-- **Survol du point** : la barre se déploie avec trois anneaux. En mode **Réel** (par défaut) : **Session 5 h**, **Semaine 7 j** et **Contexte**, avec les pourcentages donnés par Claude Code.
+- **Survol du point** : la barre se déploie avec trois anneaux. **Session 5 h**, **Semaine 7 j** et **Contexte**, avec les pourcentages donnés par Claude Code.
 - **Survol d'un anneau** : une bulle affiche l'utilisé, le restant et le temps avant remise à zéro. L'épingle la garde ouverte.
-- **Clic** : le panneau détaillé, avec **Quotas** (limites réelles, puis tokens consommés par modèle sur 5 h, aujourd'hui, 7 ou 30 jours) et **Sessions du jour** (projet, horaires, durée, modèles, tokens, contexte, compactages).
+- **Clic sur un anneau ou sa bulle** : le panneau détaillé, avec **Quotas** (limites réelles, puis tokens consommés par modèle sur 5 h, aujourd'hui, 7 ou 30 jours) et **Sessions du jour** (projet, horaires, durée, modèles, tokens, contexte, compactages).
 - **Aujourd'hui et cette semaine** : part de la limite hebdomadaire consommée aujourd'hui (mesurée depuis la première lecture du jour) et total des tokens. Anthropic ne fixe pas de quota journalier.
 - **Temps des sessions** : temps écoulé sur la demande en cours, puis durée finale. Le « reste » affiché est une **estimation** d'après la durée habituelle de tes dernières demandes.
 - **Mise à jour en direct** dès que Claude Code écrit (et au plus tard toutes les 30 s).
-- **Mode Estimation** en option : un budget en € ou un plafond en tokens par modèle, que tu fixes toi-même.
+- **Uniquement des données réelles** : quand une limite n'est pas disponible, l'app l'indique (chargement, erreur avec « Réessayer », ou aucune donnée) et n'affiche aucune estimation à la place.
 - **Toujours là** : en arrière-plan, sans icône dans le Dock, lancée à l'ouverture de session (désactivable).
 
 ## Activer les vraies limites (une seule fois)
@@ -49,7 +49,6 @@ Chaque personne qui installe l'app voit donc **ses propres** chiffres, à partir
 | % utilisé sur 5 h et 7 jours, heure de remise à zéro | **réel**, donné par Claude Code (connecteur) |
 | Remplissage du contexte | **réel**, donné par Claude Code (connecteur) |
 | Tokens par modèle et par session, compactages | **réel**, lu dans les logs de Claude Code |
-| Coûts en € | **estimation** : tokens × les tarifs des réglages |
 
 Limites à connaître :
 
@@ -86,11 +85,8 @@ xattr -dr com.apple.quarantine "/Applications/Claude Quota.app"
 
 Clique sur l'engrenage (dans la barre ou le panneau), ou sur l'icône de la barre des menus :
 
-- **Afficher sur les anneaux** : pourcentage, € et %, ou tokens.
-- **Données** : *Réel* (limites du compte, via le connecteur), *Estimation* (tes logs et ton budget), *Manuel* (tu saisis les pourcentages), *Démo*.
-- **Limite des anneaux** : euros ou tokens.
-- **Coûts des tokens** : pour chaque modèle, nom, filtre, budget en €, plafond en millions de tokens, tarifs en € par million de tokens.
-- **Côté de l'écran** : droite ou gauche. **Lancer au démarrage du Mac**.
+- **Quotas** : les limites de ton compte (un clic ouvre le détail), l'état du connecteur et la commande pour l'installer.
+- **Barre** : côté de l'écran (droite ou gauche), lancement au démarrage du Mac.
 
 ## Mises à jour
 
@@ -115,7 +111,7 @@ Le code est du SwiftUI/AppKit sans dépendance, dans `Sources/` :
 
 | Fichier | Rôle |
 |---|---|
-| `Models.swift` | réglages, modèles, formats |
+| `Models.swift` | réglages (et leur migration), modèles, état des quotas |
 | `Store.swift` | état de la barre, calcul des anneaux |
 | `LogScanner.swift` | lecture des logs (cache), sessions, surveillance FSEvents |
 | `Limits.swift` | lecture des vraies limites écrites par le connecteur |
@@ -124,12 +120,14 @@ Le code est du SwiftUI/AppKit sans dépendance, dans `Sources/` :
 | `SettingsView.swift` | fenêtre de réglages |
 | `App.swift` | fenêtre flottante, menu, lancement automatique |
 | `Debug.swift` | modes de contrôle |
+| `SelfTest.swift` | tests (`--selftest`) |
 
 Modes de contrôle, sans interface :
 
 ```bash
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --scan              # ce que l'app lit dans tes logs
-"$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --snapshot ./out    # rend chaque état de la barre en PNG (macOS 14+)
+"$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --selftest          # migration des préférences, données réelles, états d'affichage
+"$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --snapshot ./out    # rend la barre et les réglages en PNG, avec des données d'exemple (macOS 14+)
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --watch             # vérifie la surveillance en direct des logs
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --check-update      # interroge GitHub comme le bouton de mise à jour
 "$HOME/Applications/Claude Quota.app/Contents/MacOS/ClaudeQuota" --update-selftest ./out   # teste la lecture de la release et le remplacement de l'app
@@ -150,6 +148,6 @@ Licence : [MIT](LICENSE).
 **Claude Quota** is a tiny macOS edge bar showing how many tokens you've used with **Claude Code**: per model (Opus, Sonnet…), globally, and per session for today. Hover the dot to unfold the rings, hover a ring for the details card (pin it to keep it open), click for the full panel (Quotas / Today's sessions).
 
 - **No login, no API key.** It reads Claude Code's local logs (`~/.claude/projects`) and updates live (FSEvents). Everyone sees their own numbers. The only network access is the optional update check (a plain read of the latest GitHub release, nothing sent).
-- **Real plan limits:** install the small connector inside Claude Code (`/plugin install quota-bridge --marketplace noelejeune1/Claude-quotas`). It saves the 5-hour and 7-day usage percentages and the context fill that Claude Code itself receives. Token counts come from the logs; only € costs are estimates.
+- **Real plan limits:** install the small connector inside Claude Code (`/plugin install quota-bridge --marketplace noelejeune1/Claude-quotas`). It saves the 5-hour and 7-day usage percentages and the context fill that Claude Code itself receives. Token counts come from the logs. Nothing is estimated: when a limit is unavailable, the app says so.
 - Build: `./build.sh` (needs Xcode command line tools; macOS 13+, Apple Silicon & Intel). Prebuilt zips are unsigned: right-click → Open. **Settings → Updates** installs whatever was last pushed to `main` (SHA-256 verified).
 - Unofficial; "Claude" and its logo are Anthropic trademarks. MIT licensed.

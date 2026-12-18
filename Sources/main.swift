@@ -2,6 +2,7 @@
 import SwiftUI
 import AppKit
 
+if CommandLine.arguments.contains("--selftest") { exit(runSelftest() ? 0 : 1) }
 if CommandLine.arguments.contains("--scan") { runScan(); exit(0) }
 if CommandLine.arguments.contains("--watch") { runWatch(); exit(0) }
 if CommandLine.arguments.contains("--check-update") { runCheckUpdate(); exit(0) }

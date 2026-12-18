@@ -214,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showSettings()
         store.updater.check()
     }
-    @objc func showDetailAction() { store.detailOpen = true }
+    @objc func showDetailAction() { store.openDetail() }
 
     func showSettings() {
         if settingsWindow == nil {

@@ -4,12 +4,14 @@ import Combine
 import ServiceManagement
 import CoreServices
 
-// MARK: - Captures de contrôle (ClaudeQuota --snapshot <dossier>) : rend la barre dans chaque état en PNG
+// MARK: - Captures de contrôle (ClaudeQuota --snapshot <dossier>) : rend la barre et les réglages en PNG,
+// avec des données d'exemple (rien n'est lu sur la machine).
 
 @MainActor func runSnapshots(dir: String) {
     _ = NSApplication.shared
-    let s = Store(persist: false)
-    s.settings.source = .demo
+    let fixture = URL(fileURLWithPath: dir).appendingPathComponent("donnees-exemple")
+    writeLimitsFixture(fixture)
+    let s = Store(persist: false, defaults: UserDefaults(suiteName: "cq.snapshot")!, limitsDir: fixture, logRoots: [])
     func shot(_ name: String) {
         let size = s.panelSize
         let v = ZStack {
@@ -25,46 +27,71 @@ import CoreServices
             try? png.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
         }
     }
-    shot("1-point")
-    s.barHover = true; shot("2-anneaux")
-    s.hoveredID = "sonnet"; shot("3-bulle")
-    s.pinnedID = nil; s.hoveredID = nil; s.detailOpen = true; shot("4-detail")
-    s.detailTab = 1; shot("5-sessions")
-    s.detailTab = 0; s.settings.limitBasis = .tokens; shot("6-tokens")
+    /// La fenêtre des réglages contient de vrais contrôles AppKit : on la dessine hors écran.
+    func settingsShot(_ name: String) {
+        let host = NSHostingView(rootView: SettingsView(store: s, close: {}))
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.backgroundColor = .windowBackgroundColor
+        w.contentView = host
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
+        }
+    }
 
-    // Mode réel, avec les mesures présentes sur cette machine
-    s.settings.source = .real
-    s.real = LimitsReader.read()
-    s.refresh()
-    RunLoop.main.run(until: Date().addingTimeInterval(3))
-    // tour et historique d'exemple, pour voir la mise en page
-    s.real.turns = ["x": TurnInfo(sessionId: "x", project: "mon-site", running: true, since: Date().addingTimeInterval(-95), duration: nil)]
-    s.real.usualTurn = 180
-    s.real.weekByDay = ["\({ let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }())": 12]
-    shot("7-reel")
-    s.detailTab = 1; shot("8-reel-sessions")
-    s.detailTab = 0; s.detailOpen = false; s.barHover = true; s.hoveredID = "r7d"; shot("9-reel-bulle")
+    // États sans mesure
+    s.detailOpen = true
+    shot("etat-chargement")
+    s.realLoaded = true
+    shot("etat-sans-donnees")
+    settingsShot("reglages-sans-donnees")
+    s.real.error = "Le fichier limits.json du connecteur est illisible ou abîmé. Il sera réécrit à la prochaine réponse de Claude Code."
+    shot("etat-erreur")
+    settingsShot("reglages-erreur")
+    s.detailOpen = false
+
+    // Avec des mesures
+    s.real = LimitsReader.read(from: fixture)
+    let now = Date()
+    s.usage = ["opus": Usage(input: 900_000, output: 340_000), "sonnet": Usage(input: 700_000, output: 160_000),
+               "haiku": Usage(input: 150_000, output: 40_000)]
+    s.sessions = [("d1", "mon-site", 5400.0, 60.0, 1_240_000, "opus"), ("d2", "api-backend", 9000, 6000, 860_000, "sonnet"),
+                  ("d3", "scripts", 14000, 12500, 190_000, "haiku")].map { id, project, from, to, tokens, model in
+        var x = SessionInfo(id: id, project: project, start: now - from, end: now - to)
+        x.tokens = tokens; x.models = [model]
+        return x
+    }
+    shot("point")
+    s.barHover = true; shot("anneaux")
+    s.hoveredID = "r7d"; shot("bulle")
+    s.hoveredID = nil; s.detailOpen = true; shot("quotas")
+    s.detailTab = 1; shot("sessions")
+    settingsShot("reglages")
+    s.tab = 1; settingsShot("reglages-barre")
+    try? FileManager.default.removeItem(at: fixture)
 }
 
 /// ClaudeQuota --scan : affiche ce que l'app lit dans les logs (pour vérifier sans interface).
 func runScan() {
-    let cfgs = Settings.defaultModels
     let t0 = Date()
     let real = LimitsReader.read()
     for (n, w) in [("5 h", real.fiveHour), ("7 j", real.sevenDay)] {
         print("limite \(n) : " + (w.map { "\($0.percent) % · remise à zéro dans \(untilStr($0.resetsAt))" } ?? "pas de mesure"))
     }
+    if let e = real.error { print("erreur : \(e)") }
     if let c = real.latestContext { print("contexte : \(c.percent ?? 0) % (\(c.tokens) tok sur \(c.window))") }
     let sc = LogScanner()
-    let r = sc.scan(periodStart: Period.today.start, cfgs: cfgs)
+    let r = sc.scan(periodStart: Period.today.start, cfgs: ModelCfg.all)
     let t1 = Date()
-    _ = sc.scan(periodStart: Period.today.start, cfgs: cfgs)
+    _ = sc.scan(periodStart: Period.today.start, cfgs: ModelCfg.all)
     let t2 = Date()
     print("fichiers lus : \(r.files) · messages (aujourd'hui) : \(r.messages)")
     print(String(format: "1er passage %.2f s · 2e passage (cache) %.2f s", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1)))
-    for c in cfgs { let u = r.usage[c.id] ?? Usage(); print("\(c.name): \(u.total) tokens · \(eur(entryCost(c, u)))") }
+    for c in ModelCfg.all { print("\(c.name): \((r.usage[c.id] ?? Usage()).total) tokens") }
     let f = DateFormatter(); f.dateFormat = "HH:mm"
-    for x in r.sessions { print("session \(x.project) \(f.string(from: x.start))–\(f.string(from: x.end)) \(x.tokens) tok \(eur(x.cost)) \(x.models) \(x.isLive ? "EN COURS" : "") compactages: \(x.compactions) (-\(x.droppedTokens))") }
+    for x in r.sessions { print("session \(x.project) \(f.string(from: x.start))–\(f.string(from: x.end)) \(x.tokens) tok \(x.models) \(x.isLive ? "EN COURS" : "") compactages: \(x.compactions) (-\(x.droppedTokens))") }
 }
 
 /// ClaudeQuota --watch : écoute les logs 8 secondes et affiche chaque événement reçu.

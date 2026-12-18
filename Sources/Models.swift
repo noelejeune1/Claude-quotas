@@ -6,31 +6,6 @@ import CoreServices
 
 // MARK: - Modèles
 
-enum RingMode: String, Codable, CaseIterable, Identifiable {
-    case percent, euroPercent, tokens
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .percent: return "Pourcentage"
-        case .euroPercent: return "€ et %"
-        case .tokens: return "Tokens"
-        }
-    }
-}
-
-enum DataSource: String, Codable, CaseIterable, Identifiable {
-    case real, live, manual, demo
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .real: return "Réel"
-        case .demo: return "Démo"
-        case .manual: return "Manuel"
-        case .live: return "Estimation"
-        }
-    }
-}
-
 enum Period: String, Codable, CaseIterable, Identifiable {
     case h5, today, d7, d30
     var id: String { rawValue }
@@ -59,76 +34,54 @@ enum Edge: String, Codable, CaseIterable, Identifiable {
     var label: String { self == .right ? "Droite" : "Gauche" }
 }
 
-enum LimitBasis: String, Codable, CaseIterable, Identifiable {
-    case euro, tokens
-    var id: String { rawValue }
-    var label: String { self == .euro ? "Euros" : "Tokens" }
-}
-
-struct ModelCfg: Codable, Identifiable, Hashable {
+/// Modèle suivi dans les logs : son identifiant sert aussi de filtre sur le nom du modèle.
+struct ModelCfg: Identifiable, Equatable {
     var id: String
     var name: String
-    var match: String        // morceau du nom de modèle trouvé dans les logs ("sonnet", "opus"...)
-    var budget: Double       // budget en € sur la période
-    var inRate: Double       // € par million de tokens en entrée
-    var outRate: Double      // € par million de tokens en sortie
-    var manualPercent: Double
     var colorHex: String
-    var budgetTokens: Double = 0   // plafond en millions de tokens sur la période (0 = aucun)
 
-    init(id: String, name: String, match: String, budget: Double, inRate: Double, outRate: Double,
-         manualPercent: Double, colorHex: String, budgetTokens: Double = 0) {
-        self.id = id; self.name = name; self.match = match; self.budget = budget
-        self.inRate = inRate; self.outRate = outRate; self.manualPercent = manualPercent
-        self.colorHex = colorHex; self.budgetTokens = budgetTokens
-    }
-
-    // Les réglages enregistrés par une ancienne version n'ont pas `budgetTokens` : on ne les perd pas.
-    init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        name = try c.decode(String.self, forKey: .name)
-        match = try c.decode(String.self, forKey: .match)
-        budget = try c.decode(Double.self, forKey: .budget)
-        inRate = try c.decode(Double.self, forKey: .inRate)
-        outRate = try c.decode(Double.self, forKey: .outRate)
-        manualPercent = try c.decode(Double.self, forKey: .manualPercent)
-        colorHex = try c.decode(String.self, forKey: .colorHex)
-        budgetTokens = try c.decodeIfPresent(Double.self, forKey: .budgetTokens)
-            ?? ["opus": 50, "sonnet": 200, "haiku": 100][id] ?? 0
-    }
+    static let all: [ModelCfg] = [
+        ModelCfg(id: "opus", name: "Claude Opus", colorHex: "#B58CFF"),
+        ModelCfg(id: "sonnet", name: "Claude Sonnet", colorHex: "#F26B6B"),
+        ModelCfg(id: "haiku", name: "Claude Haiku", colorHex: "#6CB6FF")
+    ]
 }
 
-struct Settings: Codable {
-    var ringMode: RingMode = .percent
-    var source: DataSource = .real
-    var schema = 2                   // version du format des réglages
+/// Préférences enregistrées (clé « settings » de UserDefaults).
+struct Settings: Codable, Equatable {
+    static let key = "settings"
+    static let currentSchema = 3
+
+    var schema = Settings.currentSchema      // version du format des réglages
     var period: Period = .d7
     var edge: Edge = .right
-    var limitBasis: LimitBasis = .euro
     var autoCheckUpdates = false     // désactivé par défaut : l'app n'accède au réseau que si l'utilisateur le demande
-    var models: [ModelCfg] = Settings.defaultModels
 
     init() {}
 
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        ringMode = try c.decodeIfPresent(RingMode.self, forKey: .ringMode) ?? .percent
-        source = try c.decodeIfPresent(DataSource.self, forKey: .source) ?? .real
-        // Avant la version 2, « live » désignait l'estimation, faute de mieux : on passe aux vraies limites.
-        if (try c.decodeIfPresent(Int.self, forKey: .schema) ?? 1) < 2 && source == .live { source = .real }
+        schema = try c.decodeIfPresent(Int.self, forKey: .schema) ?? 1
         period = try c.decodeIfPresent(Period.self, forKey: .period) ?? .d7
         edge = try c.decodeIfPresent(Edge.self, forKey: .edge) ?? .right
-        limitBasis = try c.decodeIfPresent(LimitBasis.self, forKey: .limitBasis) ?? .euro
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
-        models = try c.decodeIfPresent([ModelCfg].self, forKey: .models) ?? Settings.defaultModels
     }
 
-    static let defaultModels: [ModelCfg] = [
-        ModelCfg(id: "opus", name: "Claude Opus", match: "opus", budget: 10, inRate: 5, outRate: 25, manualPercent: 20, colorHex: "#B58CFF", budgetTokens: 50),
-        ModelCfg(id: "sonnet", name: "Claude Sonnet", match: "sonnet", budget: 10, inRate: 3, outRate: 15, manualPercent: 50, colorHex: "#F26B6B", budgetTokens: 200),
-        ModelCfg(id: "haiku", name: "Claude Haiku", match: "haiku", budget: 5, inRate: 1, outRate: 5, manualPercent: 10, colorHex: "#6CB6FF", budgetTokens: 100)
-    ]
+    /// Lit les préférences. Celles d'un ancien format sont réécrites aussitôt : les clés abandonnées
+    /// disparaissent du disque, les réglages encore utiles (côté, période, mises à jour) sont conservés.
+    static func load(from defaults: UserDefaults, migrate: Bool = true) -> Settings {
+        guard let d = defaults.data(forKey: key) else { return Settings() }
+        var s = (try? JSONDecoder().decode(Settings.self, from: d)) ?? Settings()
+        if s.schema < currentSchema {
+            s.schema = currentSchema
+            if migrate { s.save(to: defaults) }
+        }
+        return s
+    }
+
+    func save(to defaults: UserDefaults) {
+        if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Settings.key) }
+    }
 }
 
 struct Usage {
@@ -141,19 +94,59 @@ struct Usage {
 
 struct Row: Identifiable {
     let cfg: ModelCfg
-    let pct: Double
-    let spent: Double
-    let left: Double
-    let tokens: Int
-    let spentText: String     // « €2.44 » ou « 1.2M » selon la limite choisie
-    let leftText: String
-    var note = ""            // « remise à zéro dans… » (mode Réel)
-    var unknown = false      // pas encore de mesure : on affiche « – »
+    var pct = 0.0
+    var tokens = 0
+    var usedText = ""
+    var leftText = ""
+    var note = ""            // « ↻ 2 h 10 » : temps avant remise à zéro (ou taille du contexte)
+    var unknown = false      // pas de mesure : on affiche « – »
     var id: String { cfg.id }
 }
 
-func eur(_ v: Double) -> String { String(format: "€%.2f", v) }
-func pctStr(_ v: Double) -> String { String(format: "%.0f%%", v * 100) }
+/// État des quotas réels. Aucune autre source ne prend le relais quand ils manquent.
+enum QuotaState: Equatable {
+    case loading                 // première lecture pas encore terminée
+    case failed(String)          // fichier des limites illisible
+    case empty                   // connecteur absent, ou compte sans limites
+    case ready
+
+    init(_ data: RealData, loaded: Bool) {
+        if !loaded { self = .loading }
+        else if let e = data.error { self = .failed(e) }
+        else if data.fiveHour == nil && data.sevenDay == nil { self = .empty }
+        else { self = .ready }
+    }
+
+    var title: String {
+        switch self {
+        case .loading: return "Chargement des quotas…"
+        case .failed: return "Impossible de lire les quotas"
+        case .empty: return "Aucune donnée de quota"
+        case .ready: return ""
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .loading, .ready: return ""
+        case .failed(let e): return e
+        case .empty: return "Installe le connecteur (Réglages › Quotas), puis envoie un message dans Claude Code. Sans abonnement Claude, il n'y a pas de limites à afficher."
+        }
+    }
+
+    /// Version courte pour la petite bulle d'un anneau.
+    var short: String {
+        switch self {
+        case .loading: return "Chargement…"
+        case .failed: return "Erreur de lecture"
+        case .empty: return "Pas de données"
+        case .ready: return ""
+        }
+    }
+
+    var canRetry: Bool { if case .failed = self { return true }; return false }
+}
+
 func tokStr(_ n: Int) -> String {
     if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
     if n >= 1_000 { return String(format: "%.0fk", Double(n) / 1_000) }

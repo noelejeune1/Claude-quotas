@@ -78,7 +78,6 @@ struct ClaudeMark: View {
 
 struct RingView: View {
     let row: Row
-    let mode: RingMode
 
     var body: some View {
         let color = Color(hex: row.cfg.colorHex)
@@ -86,30 +85,17 @@ struct RingView: View {
             ZStack {
                 Circle().stroke(Color.white.opacity(0.13), lineWidth: 4.5)
                 Circle()
-                    .trim(from: 0, to: CGFloat(min(max(row.pct, 0.012), 1)))
+                    .trim(from: 0, to: row.unknown ? 0 : CGFloat(min(max(row.pct, 0.012), 1)))
                     .stroke(color, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.5), value: row.pct)
                 ClaudeMark(color: color, size: 25)
             }
             .frame(width: 48, height: 48)
-            label
+            Text(row.unknown ? "–" : String(format: "%.0f%%", row.pct * 100))
+                .font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
         }
         .frame(width: ringColumn)
-    }
-
-    @ViewBuilder var label: some View {
-        switch mode {
-        case .percent:
-            Text(row.unknown ? "–" : pctStr(row.pct)).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
-        case .euroPercent:
-            VStack(spacing: 0) {
-                Text(eur(row.spent)).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
-                Text(pctStr(row.pct)).font(.system(size: 10)).foregroundColor(.white.opacity(0.6))
-            }
-        case .tokens:
-            Text(tokStr(row.tokens)).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
-        }
     }
 }
 
@@ -135,14 +121,18 @@ struct CardContent: View {
                 }
                 .buttonStyle(.plain)
             }
-            HStack(spacing: 20) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.spentText).font(.system(size: 20, weight: .semibold))
-                    Text(store.spentLabel).font(.caption).foregroundColor(.white.opacity(0.55))
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.leftText).font(.system(size: 20, weight: .semibold))
-                    Text("Restant").font(.caption).foregroundColor(.white.opacity(0.55))
+            if row.unknown && !store.quotaState.short.isEmpty {
+                Text(store.quotaState.short).font(.system(size: 13)).foregroundColor(.white.opacity(0.75))
+            } else {
+                HStack(spacing: 20) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.usedText).font(.system(size: 20, weight: .semibold))
+                        Text("Utilisé").font(.caption).foregroundColor(.white.opacity(0.55))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.leftText).font(.system(size: 20, weight: .semibold))
+                        Text("Restant").font(.caption).foregroundColor(.white.opacity(0.55))
+                    }
                 }
             }
         }
@@ -151,7 +141,33 @@ struct CardContent: View {
     }
 }
 
-/// Panneau détaillé (clic) : onglet Quotas (tableau par modèle + total) et onglet Sessions du jour.
+/// Chargement, erreur (avec « Réessayer ») ou absence de données : la même vue dans le détail et les réglages.
+struct QuotaStateView: View {
+    let state: QuotaState
+    var retry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if state == .loading {
+                if Store.snapshotMode { Image(systemName: "hourglass") } else { ProgressView().controlSize(.small) }
+            } else {
+                Image(systemName: state.canRetry ? "exclamationmark.triangle.fill" : "tray")
+                    .font(.system(size: 18))
+                    .foregroundColor(state.canRetry ? Color(hex: "#FFB547") : .secondary)
+            }
+            Text(state.title).font(.system(size: 13, weight: .semibold))
+            if !state.message.isEmpty {
+                Text(state.message).font(.caption).foregroundColor(.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            if state.canRetry { Button("Réessayer", action: retry) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+    }
+}
+
+/// Panneau détaillé (clic) : onglet Quotas (limites réelles, tokens par modèle) et onglet Sessions du jour.
 struct DetailView: View {
     @ObservedObject var store: Store
 
@@ -160,15 +176,9 @@ struct DetailView: View {
     }()
 
     var footnote: String {
-        switch store.settings.source {
-        case .real:
-            guard let m = store.real.measuredAt else { return "Connecteur non installé : voir Réglages › Barre." }
-            let age = Int(-m.timeIntervalSinceNow / 60)
-            return "Mesuré par Claude Code " + (age < 1 ? "à l'instant." : "il y a \(untilStr(Date(), now: m)).")
-        case .demo: return "Valeurs de démonstration."
-        case .manual: return "Pourcentages saisis à la main dans les réglages."
-        case .live: return store.status.isEmpty ? "Estimation d'après tes logs Claude Code." : "En direct · " + store.status
-        }
+        guard store.quotaState == .ready, let m = store.real.measuredAt else { return "" }
+        let age = Int(-m.timeIntervalSinceNow / 60)
+        return "Mesuré par Claude Code " + (age < 1 ? "à l'instant." : "il y a \(untilStr(Date(), now: m)).")
     }
 
     func markRow(_ r: Row, bold: Bool = false) -> some View {
@@ -228,47 +238,52 @@ struct DetailView: View {
         }
     }
 
-    /// Mode réel : les limites du compte (en %), puis les tokens réellement consommés par modèle (logs).
-    var realTab: some View {
-        let limits = store.realRows
-        let models = store.rows.filter { $0.tokens > 0 }
+    /// Les limites du compte (en %), puis les tokens réellement consommés par modèle (logs).
+    var quotasTab: some View {
+        let limits = store.ringRows
+        let models = store.modelRows.filter { $0.tokens > 0 }
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(store.real.runningTurns.prefix(2), id: \.sessionId) { t in turnLine(t) }
-            Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 8) {
-                GridRow {
-                    Text("Limite").gridColumnAlignment(.leading)
-                    Text("Utilisé"); Text("Restant"); Text("Remise à zéro")
-                }
-                .font(.caption).foregroundColor(.white.opacity(0.5))
-                ForEach(limits) { r in
+            if store.quotaState == .ready {
+                Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 8) {
                     GridRow {
-                        markRow(r)
-                        Text(r.spentText); Text(r.leftText)
-                        Text(r.id == "rctx" ? (r.note.isEmpty ? "–" : r.note + " tok")
-                                            : (r.note.isEmpty ? "–" : r.note.replacingOccurrences(of: "↻ ", with: "dans ")))
-                            .foregroundColor(.white.opacity(0.65))
+                        Text("Limite").gridColumnAlignment(.leading)
+                        Text("Utilisé"); Text("Restant"); Text("Remise à zéro")
+                    }
+                    .font(.caption).foregroundColor(.white.opacity(0.5))
+                    ForEach(limits) { r in
+                        GridRow {
+                            markRow(r)
+                            Text(r.usedText); Text(r.leftText)
+                            Text(r.id == "rctx" ? (r.note.isEmpty ? "–" : r.note + " tok")
+                                                : (r.note.isEmpty ? "–" : r.note.replacingOccurrences(of: "↻ ", with: "dans ")))
+                                .foregroundColor(.white.opacity(0.65))
+                        }
                     }
                 }
-            }
-            .font(.system(size: 13))
-            Divider().overlay(Color.white.opacity(0.15))
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Aujourd'hui").font(.caption).foregroundColor(.white.opacity(0.5))
-                    Text(store.real.todayOfWeek.map { String(format: "+%.0f%% de la semaine", $0) } ?? "–")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(tokStr(store.sessions.reduce(0) { $0 + $1.tokens }) + " tok")
-                        .font(.caption).foregroundColor(.white.opacity(0.65))
+                .font(.system(size: 13))
+                Divider().overlay(Color.white.opacity(0.15))
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Aujourd'hui").font(.caption).foregroundColor(.white.opacity(0.5))
+                        Text(store.real.todayOfWeek.map { String(format: "+%.0f%% de la semaine", $0) } ?? "–")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(tokStr(store.sessions.reduce(0) { $0 + $1.tokens }) + " tok")
+                            .font(.caption).foregroundColor(.white.opacity(0.65))
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("Cette semaine (7 j)").font(.caption).foregroundColor(.white.opacity(0.5))
+                        Text(limits[1].unknown ? "–" : "\(limits[1].usedText) utilisés").font(.system(size: 13, weight: .semibold))
+                        Text(limits[1].note.replacingOccurrences(of: "↻ ", with: "remise à zéro dans "))
+                            .font(.caption).foregroundColor(.white.opacity(0.65))
+                    }
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Cette semaine (7 j)").font(.caption).foregroundColor(.white.opacity(0.5))
-                    Text(limits[1].unknown ? "–" : "\(limits[1].spentText) utilisés").font(.system(size: 13, weight: .semibold))
-                    Text(limits[1].note.replacingOccurrences(of: "↻ ", with: "remise à zéro dans "))
-                        .font(.caption).foregroundColor(.white.opacity(0.65))
-                }
+                Divider().overlay(Color.white.opacity(0.15))
+            } else {
+                QuotaStateView(state: store.quotaState, retry: store.retry)
+                Divider().overlay(Color.white.opacity(0.15))
             }
-            Divider().overlay(Color.white.opacity(0.15))
             Text("Tokens consommés par modèle").font(.caption).foregroundColor(.white.opacity(0.5))
             periodChips
             if models.isEmpty {
@@ -306,42 +321,6 @@ struct DetailView: View {
         }
     }
 
-    @ViewBuilder var quotasTab: some View {
-        if store.isReal { realTab } else { estimateTab }
-    }
-
-    var estimateTab: some View {
-        let rows = store.rows
-        let total = store.globalRow
-        return VStack(alignment: .leading, spacing: 14) {
-            if store.settings.source == .live {
-                periodChips
-            }
-            Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 9) {
-                GridRow {
-                    Text("Modèle").gridColumnAlignment(.leading)
-                    Text("Utilisé"); Text(store.spentLabel); Text("Restant")
-                }
-                .font(.caption).foregroundColor(.white.opacity(0.5))
-                ForEach(rows) { r in
-                    GridRow {
-                        markRow(r)
-                        Text(pctStr(r.pct)); Text(r.spentText); Text(r.leftText)
-                    }
-                }
-                Divider().overlay(Color.white.opacity(0.15)).gridCellColumns(4)
-                GridRow {
-                    markRow(total, bold: true)
-                    Text(pctStr(total.pct)); Text(total.spentText); Text(total.leftText)
-                }
-                .fontWeight(.semibold)
-            }
-            .font(.system(size: 13))
-            Spacer(minLength: 0)
-            Text(footnote).font(.caption).foregroundColor(.white.opacity(0.45))
-        }
-    }
-
     func duration(_ s: SessionInfo) -> String {
         let m = max(1, Int(s.end.timeIntervalSince(s.start) / 60))
         return m >= 60 ? "\(m / 60) h \(String(format: "%02d", m % 60))" : "\(m) min"
@@ -350,7 +329,7 @@ struct DetailView: View {
     /// « Contexte 45 % · 2 compactages (−337k) »
     func sessionExtra(_ s: SessionInfo) -> String {
         var parts: [String] = []
-        if let p = store.real.contexts[s.id]?.percent, store.settings.source != .demo {
+        if let p = store.real.contexts[s.id]?.percent {
             parts.append(String(format: "Contexte %.0f%%", p))
         }
         if s.compactions > 0 {
@@ -362,9 +341,8 @@ struct DetailView: View {
     }
 
     func sessionRow(_ s: SessionInfo) -> some View {
-        let main = store.settings.models.first { $0.id == s.models.first }
-        let names = s.models.compactMap { id in store.settings.models.first { $0.id == id }?.name.replacingOccurrences(of: "Claude ", with: "") }
-        let tokensFirst = store.settings.limitBasis == .tokens
+        let main = ModelCfg.all.first { $0.id == s.models.first }
+        let names = s.models.compactMap { id in ModelCfg.all.first { $0.id == id }?.name.replacingOccurrences(of: "Claude ", with: "") }
         return HStack(alignment: .center, spacing: 10) {
             ClaudeMark(color: Color(hex: main?.colorHex ?? "#FFFFFF"), size: 18)
             VStack(alignment: .leading, spacing: 2) {
@@ -377,25 +355,21 @@ struct DetailView: View {
                 }
                 Text("\(DetailView.hm.string(from: s.start)) – \(DetailView.hm.string(from: s.end)) · \(duration(s)) · \(names.joined(separator: " + "))")
                     .font(.caption).foregroundColor(.white.opacity(0.5)).lineLimit(1)
-                if let t = store.real.turns[s.id], store.settings.source != .demo { turnLine(t, named: false) }
+                if let t = store.real.turns[s.id] { turnLine(t, named: false) }
                 let extra = sessionExtra(s)
                 if !extra.isEmpty {
                     Text(extra).font(.caption).foregroundColor(.white.opacity(0.5)).lineLimit(1)
                 }
             }
             Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(tokensFirst ? tokStr(s.tokens) : eur(s.cost)).font(.system(size: 13, weight: .semibold))
-                Text(tokensFirst ? eur(s.cost) : tokStr(s.tokens) + " tok").font(.caption).foregroundColor(.white.opacity(0.5))
-            }
+            Text(tokStr(s.tokens) + " tok").font(.system(size: 13, weight: .semibold))
         }
     }
 
     var sessionsTab: some View {
-        let list = store.sessionsShown
-        let waiting = store.settings.source == .demo ? [] : store.real.runningTurns.filter { t in !list.contains { $0.id == t.sessionId } }
+        let list = store.sessions
+        let waiting = store.real.runningTurns.filter { t in !list.contains { $0.id == t.sessionId } }
         let tokens = list.reduce(0) { $0 + $1.tokens }
-        let cost = list.reduce(0.0) { $0 + $1.cost }
         return VStack(alignment: .leading, spacing: 12) {
             ForEach(waiting, id: \.sessionId) { t in turnLine(t) }   // session tout juste lancée
             if list.isEmpty {
@@ -418,7 +392,7 @@ struct DetailView: View {
                 HStack {
                     Text("\(list.count) session\(list.count > 1 ? "s" : "") aujourd'hui").font(.caption)
                     Spacer()
-                    Text("\(tokStr(tokens)) tok · \(eur(cost))").font(.system(size: 12, weight: .semibold))
+                    Text("\(tokStr(tokens)) tok").font(.system(size: 12, weight: .semibold))
                 }
                 .foregroundColor(.white.opacity(0.75))
             }
@@ -459,8 +433,10 @@ struct RingRow: View {
     let right: Bool
 
     var body: some View {
-        RingView(row: row, mode: store.effectiveRingMode)
+        RingView(row: row)
             .frame(height: store.rowH)
+            .contentShape(Rectangle())
+            .onTapGesture { store.openDetail() }
             .scaleEffect(store.isGrown ? 1 : 0.2, anchor: right ? .trailing : .leading)
             .opacity(store.isGrown ? 1 : 0)
             .animation(.spring(response: 0.55, dampingFraction: 0.74).delay(0.10 + 0.09 * Double(index)), value: store.isGrown)
@@ -542,6 +518,8 @@ struct BarView: View {
                     .padding(right ? .leading : .trailing, 18)
                     .frame(width: cardWidth, height: cardHeight, alignment: right ? .leading : .trailing)
                     .background(HoverZone { store.setRow(row.id, $0) })
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.openDetail() }
                     .offset(x: right ? -cardOverlap : cardOverlap, y: cardTop(idx) - cardHeight / 2)
                     .animation(.spring(response: 0.55, dampingFraction: 0.62), value: idx)
                     .transition(.opacity.animation(.easeOut(duration: 0.3).delay(0.22)))

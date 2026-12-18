@@ -29,7 +29,6 @@ struct SessionInfo: Identifiable {
     var start: Date
     var end: Date
     var tokens = 0
-    var cost = 0.0
     var models: [String] = []     // ids de modèles, du plus utilisé au moins utilisé
     var messages = 0
     var compactions = 0
@@ -44,11 +43,6 @@ struct ScanResult {
     var files = 0
 }
 
-func entryCost(_ m: ModelCfg, _ u: Usage) -> Double {
-    (Double(u.input) * m.inRate + Double(u.output) * m.outRate
-     + Double(u.cacheW) * m.inRate * 1.25 + Double(u.cacheR) * m.inRate * 0.1) / 1_000_000
-}
-
 /// Lit ~/.claude/projects/**/*.jsonl. Chaque fichier n'est relu que s'il a changé (cache par date + taille).
 final class LogScanner {
     static var roots: [URL] {
@@ -56,6 +50,9 @@ final class LogScanner {
         return [home.appendingPathComponent(".claude/projects"),
                 home.appendingPathComponent(".config/claude/projects")]
     }
+
+    private let roots: [URL]
+    init(roots: [URL] = LogScanner.roots) { self.roots = roots }
 
     private struct Cached { let mtime: Date; let size: Int; let entries: [LogEntry]; let compacts: [CompactEvent] }
     private var cache: [String: Cached] = [:]
@@ -71,7 +68,7 @@ final class LogScanner {
         var files = 0
         var compacts: [String: CompactEvent] = [:]
 
-        for root in Self.roots {
+        for root in roots {
             guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey], options: []) else { continue }
             for case let url as URL in en where url.pathExtension == "jsonl" {
                 let rv = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -99,7 +96,7 @@ final class LogScanner {
         var sess: [String: SessionInfo] = [:]
         var modelTokens: [String: [String: Int]] = [:]
         for e in latest.values {
-            guard let cfg = cfgs.first(where: { !$0.match.isEmpty && e.model.contains($0.match.lowercased()) }) else { continue }
+            guard let cfg = cfgs.first(where: { e.model.contains($0.id) }) else { continue }
             if e.ts >= periodStart {
                 res.usage[cfg.id, default: Usage()].add(e.usage)
                 res.messages += 1
@@ -109,7 +106,6 @@ final class LogScanner {
                 s.start = min(s.start, e.ts)
                 s.end = max(s.end, e.ts)
                 s.tokens += e.usage.total
-                s.cost += entryCost(cfg, e.usage)
                 s.messages += 1
                 sess[e.session] = s
                 modelTokens[e.session, default: [:]][cfg.id, default: 0] += e.usage.total

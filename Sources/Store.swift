@@ -13,9 +13,11 @@ final class Store: ObservableObject {
     @Published var usage: [String: Usage] = [:]
     @Published var sessions: [SessionInfo] = []
     @Published var detailTab = 0
-    @Published var lastUpdate = ""
     @Published var real = RealData()          // vraies limites lues dans ~/.claude/claude-quota
-    private let scanner = LogScanner()
+    @Published var realLoaded = false         // la première lecture est terminée
+    private let scanner: LogScanner
+    private let limitsDir: URL
+    private let defaults: UserDefaults
     let updater = Updater()
     private var refreshing = false
     private var pendingRefresh = false
@@ -29,7 +31,6 @@ final class Store: ObservableObject {
     var lastCardID: String? = nil
     private var hideWork: DispatchWorkItem?
     private var cancellables = Set<AnyCancellable>()
-    @Published var status: String = ""
     @Published var tab: Int = 0
     @Published var launchAtLogin: Bool = false
     var openSettings: () -> Void = {}
@@ -47,18 +48,13 @@ final class Store: ObservableObject {
     }()
     static let iso2 = ISO8601DateFormatter()
 
-    init(persist: Bool = true) {
+    init(persist: Bool = true, defaults: UserDefaults = .standard,
+         limitsDir: URL = LimitsReader.dir, logRoots: [URL] = LogScanner.roots) {
         self.persist = persist
-        if let d = UserDefaults.standard.data(forKey: "settings"),
-           let s = try? JSONDecoder().decode(Settings.self, from: d) {
-            settings = s
-        } else {
-            settings = Settings()
-        }
-        // Le vert est réservé au quota global : on migre l'ancienne couleur de Haiku
-        for i in settings.models.indices where settings.models[i].id == "haiku" && settings.models[i].colorHex.uppercased() == "#4FE3C1" {
-            settings.models[i].colorHex = "#6CB6FF"
-        }
+        self.defaults = defaults
+        self.limitsDir = limitsDir
+        scanner = LogScanner(roots: logRoots)
+        settings = Settings.load(from: defaults, migrate: persist)
         Publishers.CombineLatest4($barHover, $hoveredID, $pinnedID, $detailOpen)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.syncOpen() }
@@ -66,80 +62,23 @@ final class Store: ObservableObject {
     }
 
     func save() {
-        guard persist else { return }
-        if let d = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(d, forKey: "settings")
-        }
+        if persist { settings.save(to: defaults) }
     }
 
-    func cost(_ m: ModelCfg, _ u: Usage) -> Double { entryCost(m, u) }
+    var quotaState: QuotaState { QuotaState(real, loaded: realLoaded) }
 
-    static let order = ["opus", "sonnet"]
-
-    /// Modèles dans l'ordre d'affichage : Opus, Sonnet, puis les autres.
-    var rows: [Row] {
-        let demo: [String: Double] = ["opus": 0.21, "sonnet": 0.73, "haiku": 0.35]
-        let sorted = settings.models.sorted {
-            (Store.order.firstIndex(of: $0.id) ?? 99) < (Store.order.firstIndex(of: $1.id) ?? 99)
-        }
-        return sorted.map { m -> Row in
-            var pct = 0.0, spent = 0.0, tokens = 0
-            let useTok = settings.limitBasis == .tokens && m.budgetTokens > 0
-            let limitTok = m.budgetTokens * 1_000_000
-            switch settings.source {
-            case .demo, .manual:
-                pct = settings.source == .demo ? (demo[m.id] ?? 0.4) : m.manualPercent / 100
-                spent = pct * m.budget
-                tokens = useTok ? Int(pct * limitTok)
-                                : Int(spent / max(0.0001, (m.inRate + m.outRate) / 2) * 1_000_000)
-            case .live, .real:       // en mode réel, ces lignes servent au détail des tokens par modèle
-                let u = usage[m.id] ?? Usage()
-                spent = cost(m, u)
-                tokens = u.total
-                pct = useTok ? Double(tokens) / limitTok : (m.budget > 0 ? spent / m.budget : 0)
-            }
-            let left = max(0, m.budget - spent)
-            return Row(cfg: m, pct: pct, spent: spent, left: left, tokens: tokens,
-                       spentText: useTok ? tokStr(tokens) : eur(spent),
-                       leftText: useTok ? tokStr(max(0, Int(limitTok) - tokens)) : eur(left))
-        }
+    /// Tokens consommés par modèle sur la période choisie, d'après les logs.
+    var modelRows: [Row] {
+        ModelCfg.all.map { Row(cfg: $0, tokens: usage[$0.id]?.total ?? 0) }
     }
 
-    /// Quota global : tous les modèles additionnés (anneau vert).
-    var globalRow: Row {
-        let r = rows
-        let tokMode = settings.limitBasis == .tokens && r.contains { $0.cfg.budgetTokens > 0 }
-        let tokens = r.reduce(0) { $0 + $1.tokens }
-        let spent = r.reduce(0) { $0 + $1.spent }
-        if tokMode {
-            let part = r.filter { $0.cfg.budgetTokens > 0 }
-            let limit = part.reduce(0) { $0 + $1.cfg.budgetTokens } * 1_000_000
-            let used = part.reduce(0) { $0 + $1.tokens }
-            let cfg = ModelCfg(id: "global", name: "Quota global", match: "", budget: 0, inRate: 0, outRate: 0,
-                               manualPercent: 0, colorHex: "#4FE3C1", budgetTokens: limit / 1_000_000)
-            return Row(cfg: cfg, pct: limit > 0 ? Double(used) / limit : 0, spent: spent, left: 0, tokens: tokens,
-                       spentText: tokStr(used), leftText: tokStr(max(0, Int(limit) - used)))
-        }
-        let budget = r.reduce(0) { $0 + $1.cfg.budget }
-        let cfg = ModelCfg(id: "global", name: "Quota global", match: "", budget: budget, inRate: 0, outRate: 0,
-                           manualPercent: 0, colorHex: "#4FE3C1")
-        return Row(cfg: cfg, pct: budget > 0 ? spent / budget : 0, spent: spent, left: max(0, budget - spent),
-                   tokens: tokens, spentText: eur(spent), leftText: eur(max(0, budget - spent)))
-    }
-
-    var isReal: Bool { settings.source == .real }
-
-    /// Les trois limites réelles : fenêtre 5 h, fenêtre 7 jours, contexte de la dernière session.
-    var realRows: [Row] {
+    /// Les trois anneaux, uniquement d'après les mesures de Claude Code : 5 h, 7 jours, contexte.
+    var ringRows: [Row] {
         func row(_ id: String, _ name: String, _ color: String, _ pct: Double?, _ tokens: Int, _ note: String) -> Row {
-            let cfg = ModelCfg(id: id, name: name, match: "", budget: 0, inRate: 0, outRate: 0,
-                               manualPercent: 0, colorHex: color)
-            var r = Row(cfg: cfg, pct: (pct ?? 0) / 100, spent: 0, left: 0, tokens: tokens,
-                        spentText: pct.map { String(format: "%.0f%%", $0) } ?? "–",
-                        leftText: pct.map { String(format: "%.0f%%", max(0, 100 - $0)) } ?? "–")
-            r.note = note
-            r.unknown = pct == nil
-            return r
+            Row(cfg: ModelCfg(id: id, name: name, colorHex: color), pct: (pct ?? 0) / 100, tokens: tokens,
+                usedText: pct.map { String(format: "%.0f%%", $0) } ?? "–",
+                leftText: pct.map { String(format: "%.0f%%", max(0, 100 - $0)) } ?? "–",
+                note: note, unknown: pct == nil)
         }
         func note(_ w: LimitWindow?) -> String {
             guard let w = w else { return "" }
@@ -151,19 +90,15 @@ final class Store: ObservableObject {
                 row("rctx", "Contexte", "#4FE3C1", c?.percent, c?.tokens ?? 0, c.map { tokStr($0.tokens) } ?? "")]
     }
 
-    /// Les trois anneaux : en mode réel 5 h, 7 j, contexte ; sinon Opus, Sonnet, global.
-    var ringRows: [Row] {
-        if isReal { return realRows }
-        let r = rows
-        return Store.order.compactMap { id in r.first { $0.id == id } } + [globalRow]
-    }
-
-    var effectiveRingMode: RingMode { isReal ? .percent : settings.ringMode }
-
+    /// La limite la plus proche d'être atteinte donne la couleur ; gris tant qu'il n'y a pas de mesure.
     var dotColor: Color {
-        // En mode réel, la limite la plus proche d'être atteinte donne la couleur.
-        let p = isReal ? realRows.prefix(2).map { $0.pct }.max() ?? 0 : globalRow.pct
-        return p >= 1 ? Color(hex: "#F26B6B") : (p >= 0.8 ? Color(hex: "#FFB547") : Color(hex: "#4FE3C1"))
+        switch quotaState {
+        case .loading, .empty: return Color(white: 0.55)
+        case .failed: return Color(hex: "#FFB547")
+        case .ready:
+            let p = ringRows.prefix(2).map { $0.pct }.max() ?? 0
+            return p >= 1 ? Color(hex: "#F26B6B") : (p >= 0.8 ? Color(hex: "#FFB547") : Color(hex: "#4FE3C1"))
+        }
     }
 
     // MARK: États de la barre : point → anneaux → bulle → détail
@@ -175,8 +110,6 @@ final class Store: ObservableObject {
         if hoveredID != nil || pinnedID != nil { return .card }
         return barHover ? .rings : .dot
     }
-
-    var spentLabel: String { isReal ? "Utilisé" : (settings.limitBasis == .tokens ? "Consommé" : "Dépensé") }
 
     var wantOpen: Bool { barHover || hoveredID != nil || pinnedID != nil || detailOpen }
     var barShown: Bool { Store.snapshotMode ? wantOpen : barVisible }
@@ -208,7 +141,7 @@ final class Store: ObservableObject {
         }
     }
 
-    var rowH: CGFloat { effectiveRingMode == .euroPercent ? 82 : 70 }
+    let rowH: CGFloat = 70
 
     /// Bulle affichée : l'anneau survolé, sinon l'anneau épinglé (pas dans le panneau détaillé).
     var cardID: String? { detailOpen ? nil : (hoveredID ?? pinnedID) }
@@ -273,19 +206,16 @@ final class Store: ObservableObject {
 
     func toggleDetail() { detailOpen.toggle() }
 
-    var sessionsShown: [SessionInfo] { settings.source == .demo ? Store.demoSessions() : sessions }
+    /// Accès direct au détail des quotas (anneau, bulle, menu, réglages).
+    func openDetail() {
+        detailTab = 0
+        detailOpen = true
+    }
 
-    static func demoSessions() -> [SessionInfo] {
-        let now = Date()
-        func mk(_ id: String, _ project: String, _ from: TimeInterval, _ to: TimeInterval, _ tok: Int, _ cost: Double,
-                _ models: [String], _ n: Int) -> SessionInfo {
-            var s = SessionInfo(id: id, project: project, start: now - from, end: now - to)
-            s.tokens = tok; s.cost = cost; s.models = models; s.messages = n
-            return s
-        }
-        return [mk("d1", "mon-site", 5400, 60, 1_240_000, 3.41, ["opus"], 48),
-                mk("d2", "api-backend", 9000, 6000, 860_000, 1.92, ["sonnet"], 31),
-                mk("d3", "scripts", 14000, 12500, 190_000, 0.21, ["haiku", "sonnet"], 12)]
+    /// Bouton « Réessayer » après une erreur de lecture.
+    func retry() {
+        realLoaded = false
+        refresh()
     }
 
     /// Relit les logs (hors du thread principal). Les demandes qui arrivent pendant une lecture sont regroupées.
@@ -293,20 +223,14 @@ final class Store: ObservableObject {
         if refreshing { pendingRefresh = true; return }
         refreshing = true
         let periodStart = settings.period.start
-        let cfgs = settings.models
-        queue.async { [scanner] in
-            let r = scanner.scan(periodStart: periodStart, cfgs: cfgs)
-            let limits = LimitsReader.read()
+        queue.async { [scanner, limitsDir] in
+            let r = scanner.scan(periodStart: periodStart, cfgs: ModelCfg.all)
+            let limits = LimitsReader.read(from: limitsDir)
             DispatchQueue.main.async {
                 self.real = limits
+                self.realLoaded = true
                 self.usage = r.usage
                 self.sessions = r.sessions
-                let f = DateFormatter()
-                f.dateFormat = "HH:mm:ss"
-                self.lastUpdate = f.string(from: Date())
-                self.status = r.files == 0
-                    ? "Aucun log Claude Code trouvé dans ~/.claude/projects"
-                    : "\(r.messages) messages lus · \(self.lastUpdate)"
                 self.refreshing = false
                 if self.pendingRefresh { self.pendingRefresh = false; self.refresh() }
             }

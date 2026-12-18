@@ -42,6 +42,7 @@ struct RealData: Equatable {
     var fiveHour: LimitWindow? = nil
     var sevenDay: LimitWindow? = nil
     var contexts: [String: ContextInfo] = [:]     // par identifiant de session
+    var error: String? = nil                      // fichier des limites présent mais illisible
 
     var isConnected: Bool { fiveHour != nil || sevenDay != nil || !contexts.isEmpty }
     /// Contexte de la session mesurée le plus récemment.
@@ -63,7 +64,11 @@ enum LimitsReader {
         }
         func date(ms: Any?) -> Date? { (ms as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
 
-        if let windows = json(dir.appendingPathComponent("limits.json"))?["windows"] as? [String: Any] {
+        let limitsFile = dir.appendingPathComponent("limits.json")
+        let unreadable = "Le fichier \(limitsFile.lastPathComponent) du connecteur est illisible ou abîmé. Il sera réécrit à la prochaine réponse de Claude Code."
+        let windows = json(limitsFile)?["windows"] as? [String: Any]
+        if windows == nil && fm.fileExists(atPath: limitsFile.path) { out.error = unreadable }
+        if let windows = windows {
             func window(_ key: String) -> LimitWindow? {
                 guard let w = windows[key] as? [String: Any], let p = w["percentUsed"] as? Double,
                       let m = date(ms: w["measuredAt"]) else { return nil }
@@ -73,6 +78,9 @@ enum LimitsReader {
             }
             out.fiveHour = window("five_hour")
             out.sevenDay = window("seven_day")
+            if out.fiveHour == nil && out.sevenDay == nil && (windows["five_hour"] != nil || windows["seven_day"] != nil) {
+                out.error = unreadable
+            }
         }
 
         let sessions = dir.appendingPathComponent("sessions")

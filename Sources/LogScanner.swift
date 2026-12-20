@@ -96,7 +96,8 @@ final class LogScanner {
         var sess: [String: SessionInfo] = [:]
         var modelTokens: [String: [String: Int]] = [:]
         for e in latest.values {
-            guard let cfg = cfgs.first(where: { e.model.contains($0.id) }) else { continue }
+            if e.usage.total == 0 { continue }   // messages internes (« <synthetic> ») sans tokens
+            let cfg = cfgs.first { $0.id != ModelCfg.other.id && e.model.contains($0.id) } ?? ModelCfg.other
             if e.ts >= periodStart {
                 res.usage[cfg.id, default: Usage()].add(e.usage)
                 res.messages += 1

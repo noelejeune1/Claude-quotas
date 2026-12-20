@@ -41,10 +41,14 @@ struct ModelCfg: Identifiable, Equatable {
     var colorHex: String
 
     static let all: [ModelCfg] = [
+        ModelCfg(id: "fable", name: "Claude Fable", colorHex: "#F2C14E"),
         ModelCfg(id: "opus", name: "Claude Opus", colorHex: "#B58CFF"),
         ModelCfg(id: "sonnet", name: "Claude Sonnet", colorHex: "#F26B6B"),
-        ModelCfg(id: "haiku", name: "Claude Haiku", colorHex: "#6CB6FF")
+        ModelCfg(id: "haiku", name: "Claude Haiku", colorHex: "#6CB6FF"),
+        other
     ]
+    /// Tout modèle pas encore connu de l'app : ses tokens sont comptés quand même.
+    static let other = ModelCfg(id: "other", name: "Autre modèle", colorHex: "#A0A4AD")
 }
 
 /// Préférences enregistrées (clé « settings » de UserDefaults).

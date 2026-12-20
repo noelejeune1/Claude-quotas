@@ -76,6 +76,14 @@ func runSelftest() -> Bool {
     ]
     try? JSONSerialization.data(withJSONObject: line).write(to: logs.appendingPathComponent("s1.jsonl"))
 
+    for (i, model) in ["claude-fable-test", "claude-nouveau-test", "<synthetic>"].enumerated() {
+        let other: [String: Any] = [
+            "timestamp": Store.iso.string(from: Date()), "sessionId": "s\(i + 2)", "cwd": "/tmp/projet", "requestId": "r\(i + 2)",
+            "message": ["id": "m\(i + 2)", "model": model, "usage": ["input_tokens": model == "<synthetic>" ? 0 : 1_000]]
+        ]
+        try? JSONSerialization.data(withJSONObject: other).write(to: logs.appendingPathComponent("s\(i + 2).jsonl"))
+    }
+
     func store() -> Store {
         Store(persist: false, defaults: defaults, limitsDir: limits, logRoots: [root.appendingPathComponent("logs")])
     }
@@ -93,6 +101,9 @@ func runSelftest() -> Bool {
 
     read(s)
     check("logs lus (tokens par modèle)", s.modelRows.first { $0.id == "opus" }?.tokens == 6_000_000)
+    check("Fable compté, modèle inconnu compté à part",
+          s.modelRows.first { $0.id == "fable" }?.tokens == 1_000 && s.modelRows.first { $0.id == "other" }?.tokens == 1_000)
+    check("leurs sessions apparaissent, pas les messages sans tokens", Set(s.sessions.map { $0.id }) == ["s1", "s2", "s3"])
     check("sans mesure : « sans données », malgré les logs et l'ancien % saisi à la main",
           s.quotaState == .empty && pcts(s) == ["–", "–"] && s.ringRows.prefix(2).allSatisfy { $0.unknown && $0.pct == 0 })
     check("sans données : message, pas de bouton Réessayer", !s.quotaState.message.isEmpty && !s.quotaState.canRetry)

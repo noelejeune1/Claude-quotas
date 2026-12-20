@@ -58,11 +58,22 @@ Limites à connaître :
 
 ## Installation
 
-**macOS 13 (Ventura) ou plus.** Apple Silicon et Intel.
+Il te faut un **Mac** (macOS 13 ou plus) et **Claude Code** avec un abonnement Claude.
 
-### Option 1 — compiler soi-même (recommandé)
+1. Ouvre l'application **Terminal** (⌘ + Espace, tape « Terminal », Entrée).
+2. Colle cette ligne, puis appuie sur Entrée :
 
-Il faut les outils en ligne de commande d'Apple (`xcode-select --install`), rien d'autre.
+```bash
+curl -fsSL https://raw.githubusercontent.com/noelejeune1/Claude-quotas/main/install.sh | bash
+```
+
+3. Envoie un message dans Claude Code : tes quotas apparaissent au bord droit de l'écran.
+
+C'est tout. Le [script](install.sh) télécharge la dernière version, vérifie sa somme SHA-256, installe l'app dans `~/Applications`, ajoute le connecteur à Claude Code et lance l'app. Si le connecteur ne peut pas être installé, il affiche la commande à taper. Relancer la même ligne met à jour ou répare l'installation.
+
+### Autres façons d'installer
+
+**Compiler soi-même** (il faut `xcode-select --install`) :
 
 ```bash
 git clone https://github.com/noelejeune1/Claude-quotas.git
@@ -70,16 +81,7 @@ cd Claude-quotas
 ./build.sh
 ```
 
-Le script compile l'app, l'installe dans `~/Applications/Claude Quota.app` et la lance. Une app compilée chez toi n'est pas bloquée par macOS.
-
-### Option 2 — télécharger la version compilée
-
-Prends `ClaudeQuota-macOS.zip` dans la release [« Dernière version »](../../releases/tag/latest) (reconstruite automatiquement à chaque modification du projet), décompresse-le et glisse l'app dans `Applications`.
-L'app n'est pas signée par un compte développeur Apple : au premier lancement, **clic droit → Ouvrir**, ou dans un terminal :
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/Claude Quota.app"
-```
+**À la main** : prends `ClaudeQuota-macOS.zip` dans la release [« Dernière version »](../../releases/tag/latest), décompresse-le et glisse l'app dans `Applications`. L'app n'est pas signée par un compte développeur Apple : si macOS la bloque, va dans **Réglages Système › Confidentialité et sécurité › Ouvrir quand même**. Installe ensuite le connecteur (ci-dessus, « Activer les vraies limites »).
 
 ## Réglages
 

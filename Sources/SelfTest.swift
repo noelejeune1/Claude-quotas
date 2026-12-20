@@ -85,7 +85,8 @@ func runSelftest() -> Bool {
     }
 
     func store() -> Store {
-        Store(persist: false, defaults: defaults, limitsDir: limits, logRoots: [root.appendingPathComponent("logs")])
+        Store(persist: false, defaults: defaults, limitsDir: limits, logRoots: [root.appendingPathComponent("logs")],
+              historyFile: root.appendingPathComponent("historique.json"))
     }
     func wait(_ s: Store, _ done: () -> Bool) {
         let t0 = Date()
@@ -128,6 +129,33 @@ func runSelftest() -> Bool {
     try? Data(#"{"windows":{}}"#.utf8).write(to: limits.appendingPathComponent("limits.json"))
     read(s)
     check("compte sans limites : sans données", s.quotaState == .empty)
+
+    print("— Historique")
+    let archive = root.appendingPathComponent("archive/historique.json")
+    let logRoot = root.appendingPathComponent("logs")
+    func history(_ write: Bool = true) -> [HistorySession] {
+        History.update(file: archive, read: LogScanner(roots: [logRoot]).history(), write: write)
+    }
+    let first = history()
+    let total = first.reduce(0) { $0 + $1.usage.total }
+    check("toutes les sessions et leurs tokens", first.count == 3 && total == 6_002_000)
+    let p = History.projects(first)
+    check("regroupées par projet", p.count == 1 && p[0].name == "projet" && p[0].usage.total == 6_002_000)
+    try? fm.copyItem(at: logs.appendingPathComponent("s1.jsonl"), to: logs.appendingPathComponent("copie.jsonl"))
+    check("un message recopié ne compte qu'une fois", history().reduce(0) { $0 + $1.usage.total } == total)
+    try? fm.removeItem(at: logs.appendingPathComponent("s1.jsonl"))
+    try? fm.removeItem(at: logs.appendingPathComponent("copie.jsonl"))
+    check("journal effacé par Claude Code : le total est conservé", history().reduce(0) { $0 + $1.usage.total } == total)
+    try? Data("abîmé".utf8).write(to: archive)
+    _ = history()
+    let saved = (try? fm.contentsOfDirectory(atPath: archive.deletingLastPathComponent().path)) ?? []
+    check("fichier d'historique abîmé : mis de côté, pas écrasé", saved.contains { $0.contains("abime") })
+    check("copies de travail rattachées au projet", History.projectPath("/a/site/.claude/worktrees/x") == "/a/site")
+    let twins = [("/a/site", "1"), ("/b/site", "2")].map { HistorySession(id: $0.1, path: $0.0, start: Date(), end: Date(), models: [:]) }
+    check("deux projets de même nom distingués", Set(History.projects(twins).map { $0.name }) == ["a/site", "b/site"])
+    s.showHistory()
+    wait(s) { s.history != nil }
+    check("l'onglet charge l'historique sans écrire en mode test", s.history != nil && !fm.fileExists(atPath: root.appendingPathComponent("historique.json").path))
 
     print("— Accès direct au détail")
     s.detailTab = 1

@@ -15,6 +15,11 @@ final class Store: ObservableObject {
     @Published var detailTab = 0
     @Published var real = RealData()          // vraies limites lues dans ~/.claude/claude-quota
     @Published var realLoaded = false         // la première lecture est terminée
+    @Published var history: [HistorySession]? = nil     // nil : pas encore lu
+    @Published var historyProject: String? = nil        // projet ouvert dans l'onglet Historique
+    private var historyDate = Date.distantPast
+    private let historyFile: URL
+    private let historyScanner: LogScanner
     private let scanner: LogScanner
     private let limitsDir: URL
     private let defaults: UserDefaults
@@ -49,7 +54,9 @@ final class Store: ObservableObject {
     static let iso2 = ISO8601DateFormatter()
 
     init(persist: Bool = true, defaults: UserDefaults = .standard,
-         limitsDir: URL = LimitsReader.dir, logRoots: [URL] = LogScanner.roots) {
+         limitsDir: URL = LimitsReader.dir, logRoots: [URL] = LogScanner.roots, historyFile: URL = History.file) {
+        self.historyFile = historyFile
+        historyScanner = LogScanner(roots: logRoots)
         self.persist = persist
         self.defaults = defaults
         self.limitsDir = limitsDir
@@ -223,7 +230,11 @@ final class Store: ObservableObject {
         if refreshing { pendingRefresh = true; return }
         refreshing = true
         let periodStart = settings.period.start
-        queue.async { [scanner, limitsDir] in
+        // L'historique complet : quand son onglet est à l'écran, sinon une fois par heure.
+        let wantHistory = (detailOpen && detailTab == 2) || Date().timeIntervalSince(historyDate) > 3600
+        if wantHistory { historyDate = Date() }
+        let persist = self.persist
+        queue.async { [scanner, limitsDir, historyScanner, historyFile] in
             let r = scanner.scan(periodStart: periodStart, cfgs: ModelCfg.all)
             let limits = LimitsReader.read(from: limitsDir)
             DispatchQueue.main.async {
@@ -234,7 +245,17 @@ final class Store: ObservableObject {
                 self.refreshing = false
                 if self.pendingRefresh { self.pendingRefresh = false; self.refresh() }
             }
+            if wantHistory {
+                let all = History.update(file: historyFile, read: historyScanner.history(), write: persist)
+                DispatchQueue.main.async { self.history = all }
+            }
         }
+    }
+
+    func showHistory() {
+        detailTab = 2
+        historyProject = nil
+        refresh()
     }
 
     /// Appelé à chaque écriture dans les logs : on attend un instant pour regrouper les rafales.

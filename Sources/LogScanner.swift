@@ -12,6 +12,7 @@ struct LogEntry {
     let usage: Usage
     let session: String
     let project: String
+    let cwd: String
     let key: String
 }
 
@@ -59,6 +60,38 @@ final class LogScanner {
     private static let usageNeedle = Data("\"usage\"".utf8)
     private static let compactNeedle = Data("compact_boundary".utf8)
 
+    private static func model(_ name: String, _ cfgs: [ModelCfg]) -> ModelCfg {
+        cfgs.first { $0.id != ModelCfg.other.id && name.contains($0.id) } ?? ModelCfg.other
+    }
+
+    /// Toutes les sessions présentes dans les journaux, sans limite de date (pour l'historique).
+    func history() -> [HistorySession] {
+        var files: [(url: URL, mtime: Date, size: Int)] = []
+        for root in roots {
+            guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey], options: []) else { continue }
+            for case let url as URL in en where url.pathExtension == "jsonl" {
+                let rv = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                files.append((url, rv?.contentModificationDate ?? .distantPast, rv?.fileSize ?? 0))
+            }
+        }
+        var latest: [String: LogEntry] = [:]     // un message recopié d'un fichier à l'autre ne compte qu'une fois
+        for f in files.sorted(by: { $0.mtime < $1.mtime }) {
+            if cache[f.url.path]?.mtime != f.mtime || cache[f.url.path]?.size != f.size {
+                let p = parse(f.url)
+                cache[f.url.path] = Cached(mtime: f.mtime, size: f.size, entries: p.entries, compacts: p.compacts)
+            }
+            for e in cache[f.url.path]!.entries where e.usage.total > 0 { latest[e.key] = e }
+        }
+        var out: [String: HistorySession] = [:]
+        for e in latest.values.sorted(by: { $0.ts < $1.ts }) {
+            var s = out[e.session] ?? HistorySession(id: e.session, path: History.projectPath(e.cwd), start: e.ts, end: e.ts, models: [:])
+            s.end = max(s.end, e.ts)
+            s.models[Self.model(e.model, ModelCfg.all).id, default: Usage()].add(e.usage)
+            out[e.session] = s
+        }
+        return Array(out.values)
+    }
+
     func scan(periodStart: Date, cfgs: [ModelCfg]) -> ScanResult {
         let dayStart = Calendar.current.startOfDay(for: Date())
         let cut = min(periodStart, dayStart)          // les sessions du jour doivent toujours être lues
@@ -97,7 +130,7 @@ final class LogScanner {
         var modelTokens: [String: [String: Int]] = [:]
         for e in latest.values {
             if e.usage.total == 0 { continue }   // messages internes (« <synthetic> ») sans tokens
-            let cfg = cfgs.first { $0.id != ModelCfg.other.id && e.model.contains($0.id) } ?? ModelCfg.other
+            let cfg = Self.model(e.model, cfgs)
             if e.ts >= periodStart {
                 res.usage[cfg.id, default: Usage()].add(e.usage)
                 res.messages += 1
@@ -158,7 +191,8 @@ final class LogScanner {
             let session = (obj["sessionId"] as? String) ?? fileSession
             let project = (obj["cwd"] as? String).map { ($0 as NSString).lastPathComponent } ?? folder
             let key = (msg["id"] as? String ?? UUID().uuidString) + "|" + (obj["requestId"] as? String ?? "")
-            out.append(LogEntry(ts: date, model: model, usage: us, session: session, project: project, key: key))
+            let cwd = (obj["cwd"] as? String) ?? folder
+            out.append(LogEntry(ts: date, model: model, usage: us, session: session, project: project, cwd: cwd, key: key))
         }
         return (out, compacts)
     }

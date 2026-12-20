@@ -214,12 +214,13 @@ struct DetailView: View {
             HStack(spacing: 8) {
                 chip("Quotas", on: store.detailTab == 0) { store.detailTab = 0 }
                 chip("Sessions du jour", on: store.detailTab == 1) { store.detailTab = 1 }
+                chip("Historique", on: store.detailTab == 2) { store.showHistory() }
                 Spacer()
                 iconButton("gearshape.fill") { store.openSettings() }
                 iconButton("xmark", size: 10) { store.detailOpen = false }
             }
             Group {
-                if store.detailTab == 0 { quotasTab } else { sessionsTab }
+                if store.detailTab == 0 { quotasTab } else if store.detailTab == 1 { sessionsTab } else { historyTab }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -363,6 +364,105 @@ struct DetailView: View {
             }
             Spacer(minLength: 6)
             Text(tokStr(s.tokens) + " tok").font(.system(size: 13, weight: .semibold))
+        }
+    }
+
+    static let day: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "dd/MM/yy"; return f
+    }()
+
+    /// Total, détail entrée / sortie / cache, puis par modèle.
+    func totals(_ title: String, _ subtitle: String, _ sessions: [HistorySession]) -> some View {
+        let u = sessions.reduce(into: Usage()) { $0.add($1.usage) }
+        var byModel: [String: Int] = [:]
+        for s in sessions { for (id, x) in s.models { byModel[id, default: 0] += x.total } }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Text(tokStr(u.total) + " tok").font(.system(size: 20, weight: .semibold))
+            }
+            Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.5))
+            Text("Entrée \(tokStr(u.input)) · Sortie \(tokStr(u.output)) · Cache écrit \(tokStr(u.cacheW)) · relu \(tokStr(u.cacheR))")
+                .font(.system(size: 11)).foregroundColor(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
+            ForEach(ModelCfg.all.filter { byModel[$0.id] != nil }) { m in
+                HStack {
+                    markRow(Row(cfg: m))
+                    Spacer()
+                    Text(tokStr(byModel[m.id] ?? 0) + " tok")
+                }
+                .font(.system(size: 12))
+            }
+        }
+    }
+
+    @ViewBuilder func scrolling<C: View>(_ content: C) -> some View {
+        if Store.snapshotMode {
+            content.frame(maxHeight: .infinity, alignment: .top).clipped()
+        } else {
+            ScrollView(.vertical, showsIndicators: false) { content }
+        }
+    }
+
+    @ViewBuilder var historyTab: some View {
+        if let all = store.history, !all.isEmpty {
+            let projects = History.projects(all)
+            let since = DetailView.day.string(from: all.map { $0.start }.min() ?? Date())
+            VStack(alignment: .leading, spacing: 10) {
+                if let p = projects.first(where: { $0.id == store.historyProject }) {
+                    Button(action: { store.historyProject = nil }) {
+                        Label("Tous les projets", systemImage: "chevron.left").font(.system(size: 11, weight: .medium))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundColor(.white.opacity(0.7))
+                    totals(p.name, "\(p.sessions.count) session\(p.sessions.count > 1 ? "s" : "")", p.sessions)
+                    Divider().overlay(Color.white.opacity(0.15))
+                    scrolling(VStack(spacing: 8) { ForEach(p.sessions) { historyRow($0) } })
+                } else {
+                    totals("Tous les projets",
+                           "\(all.count) session\(all.count > 1 ? "s" : "") · \(projects.count) projet\(projects.count > 1 ? "s" : "") · depuis le \(since)", all)
+                    Divider().overlay(Color.white.opacity(0.15))
+                    scrolling(VStack(spacing: 8) { ForEach(projects) { projectRow($0) } })
+                }
+            }
+        } else {
+            VStack(spacing: 8) {
+                Spacer()
+                if store.history == nil && !Store.snapshotMode { ProgressView().controlSize(.small) }
+                Text(store.history == nil ? "Lecture de l'historique…" : "Aucune session Claude Code enregistrée.")
+                    .font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    func projectRow(_ p: ProjectTotal) -> some View {
+        Button(action: { store.historyProject = p.id }) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(p.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text("\(p.sessions.count) session\(p.sessions.count > 1 ? "s" : "") · dernière le \(DetailView.day.string(from: p.sessions[0].end))")
+                        .font(.caption).foregroundColor(.white.opacity(0.5))
+                }
+                Spacer(minLength: 6)
+                Text(tokStr(p.usage.total) + " tok").font(.system(size: 13))
+                Image(systemName: "chevron.right").font(.system(size: 10)).foregroundColor(.white.opacity(0.4))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    func historyRow(_ s: HistorySession) -> some View {
+        let names = ModelCfg.all.filter { s.models[$0.id] != nil }.map { $0.name.replacingOccurrences(of: "Claude ", with: "") }
+        return HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(DetailView.day.string(from: s.start)) à \(DetailView.hm.string(from: s.start))").font(.system(size: 12, weight: .semibold))
+                Text(names.joined(separator: " + ")).font(.caption).foregroundColor(.white.opacity(0.5))
+            }
+            Spacer()
+            Text(tokStr(s.usage.total) + " tok").font(.system(size: 12))
         }
     }
 

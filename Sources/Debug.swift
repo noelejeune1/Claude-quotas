@@ -11,7 +11,8 @@ import CoreServices
     _ = NSApplication.shared
     let fixture = URL(fileURLWithPath: dir).appendingPathComponent("donnees-exemple")
     writeLimitsFixture(fixture)
-    let s = Store(persist: false, defaults: UserDefaults(suiteName: "cq.snapshot")!, limitsDir: fixture, logRoots: [])
+    let s = Store(persist: false, defaults: UserDefaults(suiteName: "cq.snapshot")!, limitsDir: fixture, logRoots: [],
+                  historyFile: fixture.appendingPathComponent("historique.json"))
     func shot(_ name: String) {
         let size = s.panelSize
         let v = ZStack {
@@ -68,6 +69,13 @@ import CoreServices
     s.hoveredID = "r7d"; shot("bulle")
     s.hoveredID = nil; s.detailOpen = true; shot("quotas")
     s.detailTab = 1; shot("sessions")
+    s.history = [("mon-site", 12, 41_000_000, "opus"), ("mon-site", 3, 8_200_000, "sonnet"), ("api-backend", 5, 19_500_000, "sonnet"),
+                 ("scripts", 9, 2_300_000, "haiku"), ("portfolio", 15, 6_100_000, "fable")].enumerated().map { i, x in
+        HistorySession(id: "h\(i)", path: "/exemple/" + x.0, start: now - Double(x.1) * 86400, end: now - Double(x.1) * 86400 + 3600,
+                       models: [x.3: Usage(input: x.2 / 20, output: x.2 / 20, cacheW: x.2 / 10, cacheR: x.2 * 8 / 10)])
+    }
+    s.detailTab = 2; shot("historique")
+    s.historyProject = "/exemple/mon-site"; shot("historique-projet")
     settingsShot("reglages")
     s.tab = 1; settingsShot("reglages-barre")
     try? FileManager.default.removeItem(at: fixture)
@@ -89,6 +97,10 @@ func runScan() {
     let t2 = Date()
     print("fichiers lus : \(r.files) · messages (aujourd'hui) : \(r.messages)")
     print(String(format: "1er passage %.2f s · 2e passage (cache) %.2f s", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1)))
+    let h0 = Date()
+    let all = sc.history()
+    print(String(format: "historique : %d sessions, %@ tok, %d projets (%.2f s)", all.count,
+                 tokStr(all.reduce(0) { $0 + $1.usage.total }), History.projects(all).count, Date().timeIntervalSince(h0)))
     for c in ModelCfg.all { print("\(c.name): \((r.usage[c.id] ?? Usage()).total) tokens") }
     let f = DateFormatter(); f.dateFormat = "HH:mm"
     for x in r.sessions { print("session \(x.project) \(f.string(from: x.start))–\(f.string(from: x.end)) \(x.tokens) tok \(x.models) \(x.isLive ? "EN COURS" : "") compactages: \(x.compactions) (-\(x.droppedTokens))") }

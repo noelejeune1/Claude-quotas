@@ -20,6 +20,7 @@ Une petite barre macOS, collée au bord de l'écran, qui montre **combien de tok
 - **Survol du point** : la barre se déploie avec trois anneaux. **Session 5 h**, **Semaine 7 j** et **Contexte**, avec les pourcentages donnés par Claude Code.
 - **Survol d'un anneau** : une bulle affiche l'utilisé, le restant et le temps avant remise à zéro. L'épingle la garde ouverte.
 - **Clic sur un anneau ou sa bulle** : le panneau détaillé, avec **Quotas** (limites réelles, puis tokens consommés par modèle sur 5 h, aujourd'hui, 7 ou 30 jours) et **Sessions du jour** (projet, horaires, durée, modèles, tokens, contexte, compactages).
+- **Historique** : total des tokens depuis le début, par projet puis par session, avec le détail entrée / sortie / cache. Claude Code efface ses journaux après 30 jours par défaut ; l'app garde les totaux déjà vus dans `~/Library/Application Support/Claude Quota/historique.json` (sur ton Mac uniquement). Ce qui a été effacé avant la première lecture ne peut pas être retrouvé.
 - **Aujourd'hui et cette semaine** : part de la limite hebdomadaire consommée aujourd'hui (mesurée depuis la première lecture du jour) et total des tokens. Anthropic ne fixe pas de quota journalier.
 - **Temps des sessions** : temps écoulé sur la demande en cours, puis durée finale. Le « reste » affiché est une **estimation** d'après la durée habituelle de tes dernières demandes.
 - **Mise à jour en direct** dès que Claude Code écrit (et au plus tard toutes les 30 s).
@@ -103,7 +104,7 @@ Dans les réglages, l'onglet **Mises à jour** (ou le menu de la barre des menus
 
 ```bash
 pkill -x ClaudeQuota
-rm -rf "$HOME/Applications/Claude Quota.app" "$HOME/Library/LaunchAgents/io.github.claudequota.plist"
+rm -rf "$HOME/Applications/Claude Quota.app" "$HOME/Library/LaunchAgents/io.github.claudequota.plist" "$HOME/Library/Application Support/Claude Quota"
 defaults delete io.github.claudequota
 ```
 
@@ -116,6 +117,7 @@ Le code est du SwiftUI/AppKit sans dépendance, dans `Sources/` :
 | `Models.swift` | réglages (et leur migration), modèles, état des quotas |
 | `Store.swift` | état de la barre, calcul des anneaux |
 | `LogScanner.swift` | lecture des logs (cache), sessions, surveillance FSEvents |
+| `History.swift` | historique par projet et par session, conservé sur le Mac |
 | `Limits.swift` | lecture des vraies limites écrites par le connecteur |
 | `Updater.swift` | vérification et installation des mises à jour (GitHub) |
 | `Views.swift` | barre, anneaux, bulle liquide, panneau détaillé |

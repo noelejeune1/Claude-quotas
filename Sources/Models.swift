@@ -88,7 +88,7 @@ struct Settings: Codable, Equatable {
     }
 }
 
-struct Usage {
+struct Usage: Codable, Equatable {
     var input = 0, output = 0, cacheW = 0, cacheR = 0
     var total: Int { input + output + cacheW + cacheR }
     mutating func add(_ o: Usage) {
@@ -152,6 +152,7 @@ enum QuotaState: Equatable {
 }
 
 func tokStr(_ n: Int) -> String {
+    if n >= 1_000_000_000 { return String(format: "%.2f Md", Double(n) / 1_000_000_000) }
     if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
     if n >= 1_000 { return String(format: "%.0fk", Double(n) / 1_000) }
     return "\(n)"

@@ -3,32 +3,49 @@ import AppKit
 
 // MARK: - La fleur (mascotte) et l'animation de remise à zéro des quotas
 //
-// La fleur est dessinée en vectoriel, avec exactement les mêmes valeurs que docs/fleur.svg :
-// repère de -120 à 120, un pétale mesure environ 100 unités. Tout est calculé à partir du temps
+// La fleur est dessinée en vectoriel d'après le contour mesuré sur le dessin d'origine (docs/fleur.svg a
+// les mêmes valeurs) : repère de -120 à 120, un pétale mesure environ 100 unités. Tout est calculé à partir du temps
 // écoulé, ce qui permet de rendre n'importe quelle image de l'animation (captures, GIF du README).
 
 enum Flower {
     static let orange = Color(red: 1.0, green: 0.435, blue: 0.239)      // #FF6F3D
-    /// (angle depuis le haut dans le sens horaire, longueur, demi-largeur)
-    static let petals: [(angle: Double, length: Double, half: Double)] = [
-        (-26, 100, 22), (13, 98, 22), (60, 100, 25), (113, 98, 24), (145, 99, 23),
-        (175, 86, 21), (205, 89, 22), (238, 90, 23), (272, 90, 23)]
-    static let base: Double = 8        // les pétales partent de là
-    static let body: Double = 40       // disque central
-    static let eyes: [CGPoint] = [CGPoint(x: -21, y: 1), CGPoint(x: 21, y: -7)]
-    static let eyeR: Double = 11, pupilR: Double = 7
+    /// Contour du dessin d'origine : rayon (de 0 à 100) tous les degrés, en partant de la droite et en
+    /// tournant dans le sens horaire. Mesuré directement sur l'image, donc fidèle à la silhouette.
+    static let radii: [Double] = [
+        45.6, 47.8, 50.3, 52.8, 55.2, 57.4, 59.6, 61.7, 63.8, 65.9, 67.8, 69.7, 71.5, 73.6, 75.5, 77.4, 79.2, 80.9, 82.5, 84.0, 85.3, 86.4, 87.5, 88.3, 89.1, 89.6, 90.1, 90.3, 90.2, 89.9,
+        89.4, 88.6, 87.6, 86.4, 84.9, 83.1, 81.1, 78.9, 76.4, 73.7, 71.1, 69.7, 70.4, 73.1, 76.9, 80.5, 83.5, 86.0, 88.2, 90.0, 91.5, 92.7, 93.6, 94.4, 95.0, 95.5, 95.9, 96.0, 95.9, 95.6,
+        95.1, 94.3, 93.3, 91.8, 90.1, 88.1, 85.8, 83.0, 79.9, 76.6, 73.2, 69.7, 66.3, 62.8, 59.7, 57.4, 56.4, 56.9, 58.3, 60.3, 62.2, 64.0, 65.8, 67.6, 69.2, 71.0, 72.6, 74.1, 75.5, 76.7,
+        77.8, 78.6, 79.4, 80.0, 80.5, 80.7, 80.7, 80.5, 80.0, 79.3, 78.3, 77.0, 75.4, 73.5, 71.4, 69.3, 67.0, 64.6, 62.0, 59.4, 56.6, 54.4, 53.0, 53.3, 54.9, 57.0, 59.3, 61.5, 63.7, 65.7,
+        67.6, 69.3, 71.0, 72.7, 74.4, 76.0, 77.6, 79.2, 80.7, 82.0, 83.2, 84.3, 85.4, 86.4, 87.2, 88.0, 88.6, 89.1, 89.4, 89.7, 89.8, 89.7, 89.4, 88.9, 88.3, 87.5, 86.4, 85.2, 83.8, 82.1,
+        80.3, 78.2, 75.9, 73.3, 70.6, 67.6, 65.1, 63.5, 63.8, 65.2, 67.2, 69.1, 70.9, 72.5, 74.1, 75.6, 77.0, 78.2, 79.4, 80.5, 81.4, 82.3, 83.1, 83.9, 84.4, 84.9, 85.2, 85.4, 85.6, 85.7,
+        85.7, 85.7, 85.5, 85.3, 85.0, 84.6, 84.1, 83.5, 82.8, 82.0, 81.0, 79.9, 78.7, 77.5, 76.2, 74.8, 73.4, 71.9, 70.3, 68.6, 66.8, 64.8, 62.8, 60.7, 58.6, 56.5, 54.2, 51.8, 49.8, 48.8,
+        49.1, 50.2, 51.5, 52.7, 54.0, 55.3, 56.7, 58.1, 59.8, 61.4, 63.2, 64.8, 66.4, 68.1, 69.8, 71.6, 73.3, 75.0, 76.7, 78.6, 80.5, 82.4, 84.2, 86.1, 87.9, 89.7, 91.4, 93.2, 94.8, 96.2,
+        97.4, 98.3, 99.1, 99.5, 99.8, 99.7, 99.3, 98.5, 97.3, 95.7, 93.6, 91.2, 88.3, 85.0, 81.3, 77.4, 73.1, 68.6, 64.1, 59.8, 55.6, 51.8, 49.5, 48.8, 50.2, 53.0, 56.8, 60.9, 65.0, 68.7,
+        72.1, 75.2, 78.3, 81.3, 84.0, 86.3, 88.3, 89.9, 91.2, 92.0, 92.5, 92.6, 92.3, 91.7, 90.7, 89.4, 87.7, 85.7, 83.7, 81.5, 79.3, 77.0, 74.7, 72.3, 69.9, 67.6, 65.3, 63.1, 60.7, 58.3,
+        55.9, 53.7, 51.5, 49.4, 48.1, 48.3, 50.7, 54.4, 58.6, 62.5, 66.1, 69.5, 72.7, 75.6, 78.3, 80.6, 82.8, 84.7, 86.3, 87.7, 88.8, 89.8, 90.6, 91.2, 91.5, 91.7, 91.8, 91.7, 91.3, 90.8,
+        90.1, 89.3, 88.3, 87.1, 85.7, 84.1, 82.4, 80.6, 78.7, 76.7, 74.7, 72.7, 70.6, 68.5, 66.6, 64.8, 63.0, 61.1, 59.3, 57.5, 55.8, 54.1, 52.4, 50.8, 49.1, 47.7, 46.4, 45.2, 44.3, 44.4]
+    static let core: Double = 44                  // en dessous, le centre ne bouge pas quand les pétales s'ouvrent
+    static let eyes: [CGPoint] = [CGPoint(x: -19.2, y: 1.5), CGPoint(x: 19.0, y: -4.6)]
+    static let eyeRX: Double = 10.2, eyeRY: Double = 11.2, pupilR: Double = 6.4, lookReach: Double = 7.4
 
-    /// Un pétale le long de l'axe x : étroit à la base, rond au bout (même tracé que le SVG).
-    static func petal(_ length: Double, _ half: Double) -> Path {
-        let l = length - base
-        var p = Path()
-        p.move(to: CGPoint(x: base, y: 0))
-        p.addCurve(to: CGPoint(x: length, y: 0), control1: CGPoint(x: base + 0.35 * l, y: -1.1 * half),
-                   control2: CGPoint(x: length, y: -0.95 * half))
-        p.addCurve(to: CGPoint(x: base, y: 0), control1: CGPoint(x: length, y: 0.95 * half),
-                   control2: CGPoint(x: base + 0.35 * l, y: 1.1 * half))
-        p.closeSubpath()
-        return p
+    /// La silhouette à un instant donné : chaque pétale ondule et s'étire un peu, `bloom` les ferme ou les ouvre.
+    static func outline(time: Double, bloom: Double) -> Path {
+        var path = Path()
+        let n = radii.count
+        let open = 0.3 + 0.7 * bloom
+        for k in 0..<n {
+            let deg = Double(k) * 360 / Double(n)
+            let r = radii[k]
+            let tip = min(max((r - core) / (100 - core), 0), 1)              // 0 au creux, 1 au bout du pétale
+            let sway = (0.05 * sin(time * 4.6 + deg * 0.07) + 0.03 * sin(time * 3.1 + deg * 0.12 + 1)) * tip
+            let stretch = 1 + 0.035 * sin(time * 3.1 + deg * 0.05)
+            let rr = core + (r - core) * open * stretch
+            let a = deg * .pi / 180 + sway
+            let pt = CGPoint(x: cos(a) * rr, y: sin(a) * rr)
+            if k == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -38,7 +55,7 @@ struct FlowerPose {
     var bloom: Double = 1                    // 0 : pétales repliés, 1 : ouverts
     var blink: Double = 0                    // 0 : yeux ouverts, 1 : fermés
     var happy: Double = 0                    // yeux en « ^ ^ »
-    var look = CGVector(dx: 0.49, dy: -0.49) // direction du regard (le dessin d'origine regarde en haut à droite)
+    var look = CGVector(dx: 0.42, dy: -0.91) // direction du regard (le dessin d'origine regarde en haut à droite)
     var smile: Double = 0                    // 0 : petit sourire, 1 : bouche ouverte
 }
 
@@ -53,33 +70,20 @@ struct FlowerView: View {
             ctx.scaleBy(x: k, y: k)
             let p = pose
 
-            var shape = Path()
-            for (i, pt) in Flower.petals.enumerated() {
-                let phase = Double(i) * 1.7
-                let sway = sin(p.time * 5.2 + phase) * 4                          // chaque pétale ondule à son rythme
-                let stretch = 1 + 0.045 * sin(p.time * 3.1 + phase * 1.3)
-                let length = Flower.base + (pt.length - Flower.base) * (0.3 + 0.7 * p.bloom) * stretch
-                let half = pt.half * (0.55 + 0.45 * p.bloom)
-                let a = (pt.angle + sway - 90) * .pi / 180
-                shape.addPath(Flower.petal(length, half), transform: CGAffineTransform(rotationAngle: a))
-            }
-            let b = Flower.body
-            shape.addEllipse(in: CGRect(x: -b, y: -b, width: 2 * b, height: 2 * b))
-            ctx.fill(shape, with: .color(Flower.orange))
+            ctx.fill(Flower.outline(time: p.time, bloom: p.bloom), with: .color(Flower.orange))
 
             let ink = Color(white: 0.07)
             let open = max(0, 1 - p.blink) * (1 - p.happy)
             for e in Flower.eyes {
-                let r = Flower.eyeR
+                let rx = Flower.eyeRX, ry = Flower.eyeRY
                 if open > 0.03 {
-                    let eye = Path(ellipseIn: CGRect(x: e.x - r, y: e.y - r * open, width: 2 * r, height: 2 * r * open))
+                    let eye = Path(ellipseIn: CGRect(x: e.x - rx, y: e.y - ry * open, width: 2 * rx, height: 2 * ry * open))
                     ctx.fill(eye, with: .color(.white))
                     var c = ctx
                     c.clip(to: eye)
                     let pr = Flower.pupilR
-                    let px = e.x + p.look.dx * 4.8, py = e.y + p.look.dy * 4.8
+                    let px = e.x + p.look.dx * Flower.lookReach, py = e.y + p.look.dy * Flower.lookReach
                     c.fill(Path(ellipseIn: CGRect(x: px - pr, y: py - pr, width: 2 * pr, height: 2 * pr)), with: .color(ink))
-                    c.fill(Path(ellipseIn: CGRect(x: px - 3.6, y: py - 4.2, width: 2.6, height: 2.6)), with: .color(.white.opacity(0.9)))
                 }
                 if p.happy > 0.03 {            // yeux rieurs « ^ »
                     var arc = Path()
@@ -97,15 +101,15 @@ struct FlowerView: View {
             // bouche : petit sourire, qui s'ouvre quand la fleur est contente
             let s = min(max(p.smile, 0), 1)
             var mouth = Path()
-            mouth.move(to: CGPoint(x: -3 - 3 * s, y: 7))
-            mouth.addQuadCurve(to: CGPoint(x: 9 + 3 * s, y: 7), control: CGPoint(x: 3, y: 13 + 9 * s))
+            mouth.move(to: CGPoint(x: -3.2 - 3 * s, y: 3.6))
+            mouth.addQuadCurve(to: CGPoint(x: 5.5 + 3 * s, y: 3.5), control: CGPoint(x: 1.2, y: 10 + 9 * s))
             if s > 0.05 {
                 var open = mouth
-                open.addQuadCurve(to: CGPoint(x: -3 - 3 * s, y: 7), control: CGPoint(x: 3, y: 7 + 2 * s))
+                open.addQuadCurve(to: CGPoint(x: -3.2 - 3 * s, y: 3.6), control: CGPoint(x: 1.2, y: 3.6 + 2 * s))
                 open.closeSubpath()
                 ctx.fill(open, with: .color(Color(red: 0.35, green: 0.05, blue: 0.05).opacity(s)))
             }
-            ctx.stroke(mouth, with: .color(ink), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            ctx.stroke(mouth, with: .color(ink), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
         }
         .frame(width: size, height: size)
         .allowsHitTesting(false)
@@ -182,9 +186,10 @@ struct CelebrationView: View {
         let cx = right ? W - 114.0 : 114.0                              // centre du contenu
 
         // 2. La fleur arrive en roulant depuis le bord, et repart de la même façon.
-        let inP = phase(t, 0.2, 0.75), outP = phase(t, end - 0.95, 0.6)
+        let inP = phase(t, 0.3, 0.75), outP = phase(t, end - 0.95, 0.6)
         let arrive = easeOutBack(inP) * (1 - easeIn(outP))
-        let travel = (1 - arrive) * 95 * side
+        let travel = (1 - arrive) * 80 * side
+        let appear = easeOut(phase(t, 0.3, 0.3))                       // elle n'apparaît qu'une fois la forme noire ouverte
         // en allant vers l'intérieur elle tourne dans un sens, en repartant vers le bord dans l'autre
         let roll = ((1 - easeOut(inP)) + easeIn(outP)) * 300 * side
         let spin = week ? easeInOut(phase(t, 2.05, 0.7)) * 360 : 0      // la semaine mérite un tour complet
@@ -211,7 +216,7 @@ struct CelebrationView: View {
         // Regard : suit le bout de la jauge pendant qu'elle se remplit, sinon le dessin d'origine.
         let tipAngle = (-90 + 360 * fill) * .pi / 180
         let follow = phase(t, 0.8, 0.25) * (1 - phase(t, 1.95, 0.15))
-        let look = CGVector(dx: mix(0.49, cos(tipAngle), follow), dy: mix(-0.49, sin(tipAngle), follow))
+        let look = CGVector(dx: mix(0.42, cos(tipAngle), follow), dy: mix(-0.91, sin(tipAngle), follow))
         let happy = phase(t, 2.02, 0.12) * (1 - phase(t, 3.25, 0.2))
         let blink = bump(t, at: 3.75, width: 0.09) + bump(t, at: end - 1.25, width: 0.08)
         let pose = FlowerPose(time: t, bloom: mix(0.25, 1, easeOutBack(phase(t, 0.35, 0.6))) * (1 - 0.6 * easeIn(outP)),
@@ -255,8 +260,11 @@ struct CelebrationView: View {
             FlowerView(pose: pose, size: 100)
                 .scaleEffect(x: sx, y: sy, anchor: .bottom)
                 .rotationEffect(.degrees(roll + spin + sway))
-                .scaleEffect(max(0.05, mix(0.15, 1, arrive)))
+                .scaleEffect(max(0.05, mix(0.15, 1, arrive)) * appear)
                 .position(x: cx + travel, y: fy + jumpY)
+                .frame(width: W, height: H)
+                .mask(RoundedRectangle(cornerRadius: 30, style: .continuous)      // jamais en dehors de la forme noire
+                    .frame(width: cardW, height: cardH).position(x: cardX, y: H / 2))
 
             // le message
             VStack(spacing: 4) {

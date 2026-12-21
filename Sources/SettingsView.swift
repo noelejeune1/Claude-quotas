@@ -84,7 +84,23 @@ struct SettingsView: View {
                     ForEach(Edge.allCases) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
             }
-            Toggle("Retour haptique au survol (trackpad)", isOn: $store.settings.haptics)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Retour haptique au survol (trackpad)", isOn: $store.settings.haptics)
+                if store.settings.haptics {
+                    HStack(spacing: 8) {
+                        Text("Léger").font(.caption).foregroundColor(.secondary)
+                        Slider(value: Binding(get: { Double(store.settings.hapticLevel) },
+                                              set: { v in
+                                                  let n = Int(v.rounded())
+                                                  guard n != store.settings.hapticLevel else { return }
+                                                  store.settings.hapticLevel = n
+                                                  Store.pulse(level: n)       // on sent tout de suite le nouveau niveau
+                                              }), in: 1...5, step: 1)
+                        Text("Fort").font(.caption).foregroundColor(.secondary)
+                    }
+                    .padding(.leading, 20)
+                }
+            }
             HStack {
                 Toggle("Fêter la remise à zéro des limites (5 h et 7 j)", isOn: $store.settings.celebrate)
                 Spacer()

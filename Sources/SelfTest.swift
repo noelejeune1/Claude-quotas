@@ -48,7 +48,7 @@ func runSelftest() -> Bool {
         o["schema"] = schema
         defaults.set(try! JSONSerialization.data(withJSONObject: o), forKey: Settings.key)
     }
-    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "celebrate", "autoCheckUpdates"]
+    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "hapticLevel", "celebrate", "autoCheckUpdates"]
 
     print("— Migration des préférences")
     for choice in ["real", "live", "manual", "demo", "inconnue"] {

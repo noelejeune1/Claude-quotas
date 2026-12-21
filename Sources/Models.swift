@@ -60,6 +60,7 @@ struct Settings: Codable, Equatable {
     var period: Period = .d7
     var edge: Edge = .right
     var haptics = true               // petite vibration du trackpad au survol
+    var hapticLevel = 4              // intensité de la vibration, de 1 (légère) à 5 (très forte)
     var celebrate = true             // la fleur fête la remise à zéro des limites 5 h et 7 j
     var autoCheckUpdates = false     // désactivé par défaut : l'app n'accède au réseau que si l'utilisateur le demande
 
@@ -71,6 +72,7 @@ struct Settings: Codable, Equatable {
         period = try c.decodeIfPresent(Period.self, forKey: .period) ?? .d7
         edge = try c.decodeIfPresent(Edge.self, forKey: .edge) ?? .right
         haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
+        hapticLevel = min(max(try c.decodeIfPresent(Int.self, forKey: .hapticLevel) ?? 4, 1), 5)
         celebrate = try c.decodeIfPresent(Bool.self, forKey: .celebrate) ?? true
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
     }

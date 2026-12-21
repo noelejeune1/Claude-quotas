@@ -180,9 +180,27 @@ final class Store: ObservableObject {
 
     /// Survol de la barre (avec un délai à la sortie pour éviter les clignotements).
     /// Petite vibration du trackpad (Force Touch), comme Boring Notch. Sans effet ailleurs.
-    func tick() {
+    /// macOS ne règle pas la force de la vibration : on la fait varier en enchaînant plusieurs impulsions.
+    /// `boost` baisse ou monte le niveau choisi (les anneaux vibrent un cran plus doucement que la barre).
+    func tick(boost: Int = 0) {
         guard settings.haptics, !Store.snapshotMode else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Store.pulse(level: settings.hapticLevel + boost)
+    }
+
+    static func pulse(level: Int) {
+        let l = min(max(level, 1), 5)
+        typealias P = NSHapticFeedbackManager.FeedbackPattern
+        let seq: [[(Double, P)]] = [
+            [(0, .alignment)],
+            [(0, .levelChange)],
+            [(0, .levelChange), (0.05, .alignment)],
+            [(0, .levelChange), (0.05, .levelChange), (0.10, .alignment)],
+            [(0, .generic), (0.04, .levelChange), (0.08, .levelChange), (0.12, .generic), (0.16, .levelChange)]]
+        let performer = NSHapticFeedbackManager.defaultPerformer
+        for (delay, pattern) in seq[l - 1] {
+            if delay == 0 { performer.perform(pattern, performanceTime: .now) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { performer.perform(pattern, performanceTime: .now) } }
+        }
     }
 
     func setBar(_ inside: Bool) {
@@ -209,12 +227,13 @@ final class Store: ObservableObject {
         if inside {
             setBar(true)
             if hoveredID == id { return }
-            if hoveredID != nil || pinnedID != nil { hoveredID = id; tick(); return }
+            if hoveredID != nil || pinnedID != nil { hoveredID = id; tick(boost: -1); return }
             let settle = max(0.35, barOpenedAt.timeIntervalSinceNow + 0.9)
             let w = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
                 self.rowWork = nil
                 self.hoveredID = id
+                self.tick(boost: -1)
             }
             rowWork = w
             DispatchQueue.main.asyncAfter(deadline: .now() + settle, execute: w)

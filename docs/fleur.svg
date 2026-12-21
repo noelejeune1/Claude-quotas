@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-120 -120 240 240" width="480" height="480">
+  <!-- Mascotte de Claude Quota, redessinée en vectoriel d'après le dessin d'origine.
+       Mêmes valeurs que Sources/Mascot.swift : (angle depuis le haut, sens horaire ; longueur ; demi-largeur).
+       Chaque pétale est tracé le long de l'axe x puis tourné de (angle - 90°). -->
+  <title>Fleur de Claude Quota</title>
+  <g fill="#FF6F3D">
+    <path d="M 8 0 C 40.2 -24.2 100 -20.9 100 0 C 100 20.9 40.2 24.2 8 0 Z" transform="rotate(-116)"/>
+    <path d="M 8 0 C 39.5 -24.2 98 -20.9 98 0 C 98 20.9 39.5 24.2 8 0 Z" transform="rotate(-77)"/>
+    <path d="M 8 0 C 40.2 -27.5 100 -23.8 100 0 C 100 23.8 40.2 27.5 8 0 Z" transform="rotate(-30)"/>
+    <path d="M 8 0 C 39.5 -26.4 98 -22.8 98 0 C 98 22.8 39.5 26.4 8 0 Z" transform="rotate(23)"/>
+    <path d="M 8 0 C 39.8 -25.3 99 -21.8 99 0 C 99 21.8 39.8 25.3 8 0 Z" transform="rotate(55)"/>
+    <path d="M 8 0 C 35.3 -23.1 86 -19.9 86 0 C 86 19.9 35.3 23.1 8 0 Z" transform="rotate(85)"/>
+    <path d="M 8 0 C 36.3 -24.2 89 -20.9 89 0 C 89 20.9 36.3 24.2 8 0 Z" transform="rotate(115)"/>
+    <path d="M 8 0 C 36.7 -25.3 90 -21.8 90 0 C 90 21.8 36.7 25.3 8 0 Z" transform="rotate(148)"/>
+    <path d="M 8 0 C 36.7 -25.3 90 -21.8 90 0 C 90 21.8 36.7 25.3 8 0 Z" transform="rotate(182)"/>
+    <circle r="40"/>
+  </g>
+  <circle cx="-21" cy="1" r="11" fill="#fff"/>
+  <circle cx="-17.6" cy="-2.4" r="7" fill="#111"/>
+  <circle cx="21" cy="-7" r="11" fill="#fff"/>
+  <circle cx="24.4" cy="-10.4" r="7" fill="#111"/>
+  <path d="M -3 7 Q 3 13 9 7" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

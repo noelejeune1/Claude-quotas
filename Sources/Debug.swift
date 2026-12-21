@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import AppKit
 import Combine
 import ServiceManagement
@@ -79,6 +80,42 @@ import CoreServices
     settingsShot("reglages")
     s.tab = 1; settingsShot("reglages-barre")
     try? FileManager.default.removeItem(at: fixture)
+    celebrationShots(dir: dir)
+}
+
+/// L'animation de remise à zéro : quelques images fixes + un GIF de toute l'animation (docs/).
+@MainActor func celebrationShots(dir: String) {
+    let c = Celebration(kind: .fiveHour, previous: 87, start: Date())
+    let size = Celebration.size
+    func frame(_ t: Double, scale: CGFloat) -> CGImage? {
+        let v = ZStack {
+            LinearGradient(colors: [Color(red: 0.05, green: 0.20, blue: 0.22), Color(red: 0.28, green: 0.48, blue: 0.45)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            CelebrationView(c: c, right: true, fixedTime: t)
+        }
+        .frame(width: size.width, height: size.height)
+        .environment(\.colorScheme, .dark)
+        let r = ImageRenderer(content: v)
+        r.scale = scale
+        return r.cgImage
+    }
+    for t in [0.3, 0.9, 1.5, 2.1, 2.45, 3.2, 4.9] {
+        if let img = frame(t, scale: 2) {
+            let rep = NSBitmapImageRep(cgImage: img)
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: dir + String(format: "/reset-%.2f.png", t)))
+        }
+    }
+    let fps = 25.0
+    let n = Int(Celebration.duration * fps) + 8
+    let url = URL(fileURLWithPath: dir + "/remise-a-zero.gif") as CFURL
+    guard let dest = CGImageDestinationCreateWithURL(url, "com.compuserve.gif" as CFString, n, nil) else { return }
+    CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+    let props = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / fps]] as CFDictionary
+    for i in 0..<n {
+        if let img = frame(Double(i) / fps, scale: 1.5) { CGImageDestinationAddImage(dest, img, props) }
+    }
+    CGImageDestinationFinalize(dest)
 }
 
 /// ClaudeQuota --scan : affiche ce que l'app lit dans les logs (pour vérifier sans interface).

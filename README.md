@@ -23,6 +23,10 @@ Une petite barre macOS, collée au bord de l'écran, qui montre **combien de tok
 - **Historique** : total des tokens depuis le début, par projet puis par session, avec le détail entrée / sortie / cache. Claude Code efface ses journaux après 30 jours par défaut ; l'app garde les totaux déjà vus dans `~/Library/Application Support/Claude Quota/historique.json` (sur ton Mac uniquement). Ce qui a été effacé avant la première lecture ne peut pas être retrouvé.
 - **Aujourd'hui et cette semaine** : part de la limite hebdomadaire consommée aujourd'hui (mesurée depuis la première lecture du jour) et total des tokens. Anthropic ne fixe pas de quota journalier.
 - **Temps des sessions** : temps écoulé sur la demande en cours, puis durée finale. Le « reste » affiché est une **estimation** d'après la durée habituelle de tes dernières demandes.
+- **Fête de la remise à zéro** : quand ta limite de 5 h ou de la semaine repart à zéro, une petite fleur sort du point, regarde la jauge se remplir, saute de joie dans une pluie de pétales puis rentre. Désactivable dans Réglages → Barre (bouton « Voir l'animation » pour l'essayer).
+
+  <img src="docs/remise-a-zero.gif" width="188" alt="Animation de remise à zéro">
+
 - **Mise à jour en direct** dès que Claude Code écrit (et au plus tard toutes les 30 s).
 - **Uniquement des données réelles** : quand une limite n'est pas disponible, l'app l'indique (chargement, erreur avec « Réessayer », ou aucune donnée) et n'affiche aucune estimation à la place.
 - **Toujours là** : en arrière-plan, sans icône dans le Dock, lancée à l'ouverture de session (désactivable).
@@ -89,7 +93,7 @@ cd Claude-quotas
 Clique sur l'engrenage (dans la barre ou le panneau), ou sur l'icône de la barre des menus :
 
 - **Quotas** : les limites de ton compte (un clic ouvre le détail), l'état du connecteur et la commande pour l'installer.
-- **Barre** : côté de l'écran (droite ou gauche), retour haptique au survol (petite vibration du trackpad Force Touch, désactivable), lancement au démarrage du Mac.
+- **Barre** : côté de l'écran (droite ou gauche), retour haptique au survol (petite vibration du trackpad Force Touch, désactivable), animation de remise à zéro, lancement au démarrage du Mac.
 
 ## Mises à jour
 
@@ -121,6 +125,7 @@ Le code est du SwiftUI/AppKit sans dépendance, dans `Sources/` :
 | `Limits.swift` | lecture des vraies limites écrites par le connecteur |
 | `Updater.swift` | vérification et installation des mises à jour (GitHub) |
 | `Views.swift` | barre, anneaux, bulle liquide, panneau détaillé |
+| `Mascot.swift` | la fleur (vectorielle, mêmes valeurs que `docs/fleur.svg`) et l'animation de remise à zéro |
 | `SettingsView.swift` | fenêtre de réglages |
 | `App.swift` | fenêtre flottante, menu, lancement automatique |
 | `Debug.swift` | modes de contrôle |

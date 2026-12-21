@@ -712,6 +712,12 @@ struct RootView: View {
         let right = store.settings.edge == .right
         ZStack(alignment: right ? .trailing : .leading) {
             if store.barShown { BarView(store: store) } else { DotView(store: store) }
+            if let c = store.celebration, !store.barShown {
+                CelebrationView(c: c, right: right)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.celebration = nil }     // un clic la congédie
+                    .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: right ? .trailing : .leading)
         .environment(\.colorScheme, .dark)

@@ -48,7 +48,7 @@ func runSelftest() -> Bool {
         o["schema"] = schema
         defaults.set(try! JSONSerialization.data(withJSONObject: o), forKey: Settings.key)
     }
-    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "autoCheckUpdates"]
+    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "celebrate", "autoCheckUpdates"]
 
     print("— Migration des préférences")
     for choice in ["real", "live", "manual", "demo", "inconnue"] {
@@ -161,6 +161,30 @@ func runSelftest() -> Bool {
     s.detailTab = 1
     s.openDetail()
     check("ouvre le détail sur l'onglet Quotas", s.detailOpen && s.detailTab == 0)
+
+    print("— Remise à zéro (animation de la fleur)")
+    let r0 = Date().addingTimeInterval(3600), m0 = Date()
+    func data(_ five: LimitWindow?, _ week: LimitWindow? = nil) -> RealData {
+        var d = RealData(); d.fiveHour = five; d.sevenDay = week; return d
+    }
+    let used = LimitWindow(percent: 72, resetsAt: r0, measuredAt: m0)
+    let done = LimitWindow(percent: 0, resetsAt: nil, measuredAt: m0, didReset: true)
+    let fresh = LimitWindow(percent: 3, resetsAt: r0.addingTimeInterval(5 * 3600), measuredAt: m0)
+    check("l'heure de remise à zéro passe : fête de la session 5 h",
+          Store.resetEvent(old: data(used), new: data(done)).map { $0.0 == .fiveHour && $0.1 == 72 } ?? false)
+    check("nouvelle fenêtre mesurée par Claude Code : fête aussi",
+          Store.resetEvent(old: data(used), new: data(fresh)).map { $0.0 == .fiveHour } ?? false)
+    check("déjà remise à zéro puis nouvelle mesure : pas de seconde fête", Store.resetEvent(old: data(done), new: data(fresh)) == nil)
+    check("simple nouvelle mesure dans la même fenêtre : rien",
+          Store.resetEvent(old: data(used), new: data(LimitWindow(percent: 74, resetsAt: r0.addingTimeInterval(2), measuredAt: m0))) == nil)
+    check("première lecture (aucune mesure avant) : rien", Store.resetEvent(old: data(nil), new: data(done)) == nil)
+    check("limite à 0 % : rien à fêter",
+          Store.resetEvent(old: data(LimitWindow(percent: 0.4, resetsAt: r0, measuredAt: m0)), new: data(done)) == nil)
+    check("la semaine passe avant la session",
+          Store.resetEvent(old: data(used, used), new: data(done, done)).map { $0.0 == .week } ?? false)
+    s.settings.celebrate = false
+    s.celebrate(.fiveHour, previous: 50)
+    check("animation désactivée : rien ne s'affiche", s.celebration == nil)
 
     print(ok ? "TOUT EST OK" : "DES TESTS ONT ÉCHOUÉ")
     return ok

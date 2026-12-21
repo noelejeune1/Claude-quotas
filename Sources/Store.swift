@@ -33,6 +33,8 @@ final class Store: ObservableObject {
     @Published var detailOpen = false
     @Published var barVisible = false      // la barre est à l'écran (reste un instant pendant qu'elle se referme)
     @Published var grown = false           // la « goutte » est déployée
+    @Published var celebration: Celebration? = nil      // la fleur fête une remise à zéro
+    private var pendingCelebration: (Celebration.Kind, Double)?
     var lastCardID: String? = nil
     private var hideWork: DispatchWorkItem?
     private var cancellables = Set<AnyCancellable>()
@@ -64,7 +66,16 @@ final class Store: ObservableObject {
         settings = Settings.load(from: defaults, migrate: persist)
         Publishers.CombineLatest4($barHover, $hoveredID, $pinnedID, $detailOpen)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.syncOpen() }
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                self.syncOpen()
+                // la barre s'ouvre : la fête s'arrête ; elle se referme : une fête en attente peut commencer
+                if self.wantOpen { self.celebration = nil }
+                else if let (k, p) = self.pendingCelebration {
+                    self.pendingCelebration = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.celebrate(k, previous: p) }
+                }
+            }
             .store(in: &cancellables)
     }
 
@@ -159,6 +170,7 @@ final class Store: ObservableObject {
         let pillH = n * rowH + n * 10 + 34 + 24
         let pillW = ringColumn + 24 + 6
         switch mode {
+        case .dot where celebration != nil: return Celebration.size
         case .dot: return CGSize(width: 30, height: 56)
         case .rings: return CGSize(width: pillW + 6, height: pillH + 24)
         case .card: return CGSize(width: cardOverlap + cardWidth + 24, height: pillH + 24)
@@ -219,6 +231,42 @@ final class Store: ObservableObject {
 
     func toggleDetail() { detailOpen.toggle() }
 
+    // MARK: Remise à zéro des limites
+
+    /// Une limite vient-elle d'être remise à zéro ? (la semaine passe avant la session de 5 h)
+    /// Renvoie le type et le pourcentage utilisé juste avant.
+    static func resetEvent(old: RealData, new: RealData) -> (Celebration.Kind, Double)? {
+        func didReset(_ o: LimitWindow?, _ n: LimitWindow?) -> Double? {
+            guard let o = o, let n = n, !o.didReset, o.percent >= 1 else { return nil }
+            if n.didReset { return o.percent }                       // l'heure de remise à zéro est passée
+            // nouvelle fenêtre mesurée par Claude Code : échéance repoussée et consommation repartie plus bas
+            if let ro = o.resetsAt, let rn = n.resetsAt, rn.timeIntervalSince(ro) > 600, n.percent < o.percent {
+                return o.percent
+            }
+            return nil
+        }
+        if let p = didReset(old.sevenDay, new.sevenDay) { return (.week, p) }
+        if let p = didReset(old.fiveHour, new.fiveHour) { return (.fiveHour, p) }
+        return nil
+    }
+
+    /// Lance l'animation de la fleur. Si la barre est ouverte, elle attend qu'elle se referme.
+    /// `force` : bouton « Voir l'animation » des réglages (même si l'animation est désactivée).
+    func celebrate(_ kind: Celebration.Kind, previous: Double, force: Bool = false) {
+        guard force || settings.celebrate, !Store.snapshotMode else { return }
+        if wantOpen { pendingCelebration = (kind, previous); return }
+        let c = Celebration(kind: kind, previous: previous, start: Date())
+        celebration = c
+        let haptic = NSHapticFeedbackManager.defaultPerformer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.02) { [weak self] in    // le saut de joie
+            guard let self = self, self.celebration?.id == c.id, self.settings.haptics else { return }
+            haptic.perform(.levelChange, performanceTime: .now)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Celebration.duration) { [weak self] in
+            if self?.celebration?.id == c.id { self?.celebration = nil }
+        }
+    }
+
     /// Accès direct au détail des quotas (anneau, bulle, menu, réglages).
     func openDetail() {
         detailTab = 0
@@ -244,8 +292,10 @@ final class Store: ObservableObject {
             let r = scanner.scan(periodStart: periodStart, cfgs: ModelCfg.all)
             let limits = LimitsReader.read(from: limitsDir)
             DispatchQueue.main.async {
+                let old = self.real, wasLoaded = self.realLoaded
                 self.real = limits
                 self.realLoaded = true
+                if wasLoaded, let (k, p) = Store.resetEvent(old: old, new: limits) { self.celebrate(k, previous: p) }
                 self.usage = r.usage
                 self.sessions = r.sessions
                 self.refreshing = false

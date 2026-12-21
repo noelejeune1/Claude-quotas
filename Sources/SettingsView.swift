@@ -85,6 +85,11 @@ struct SettingsView: View {
                 }.pickerStyle(.segmented).labelsHidden()
             }
             Toggle("Retour haptique au survol (trackpad)", isOn: $store.settings.haptics)
+            HStack {
+                Toggle("Fêter la remise à zéro des limites (5 h et 7 j)", isOn: $store.settings.celebrate)
+                Spacer()
+                Button("Voir l'animation") { store.celebrate(.fiveHour, previous: 87, force: true) }
+            }
             Toggle("Lancer au démarrage du Mac", isOn: $store.launchAtLogin)
                 .onChange(of: store.launchAtLogin) { v in Autostart.set(v) }
         }

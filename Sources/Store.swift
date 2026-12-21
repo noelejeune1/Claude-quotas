@@ -167,10 +167,16 @@ final class Store: ObservableObject {
     }
 
     /// Survol de la barre (avec un délai à la sortie pour éviter les clignotements).
+    /// Petite vibration du trackpad (Force Touch), comme Boring Notch. Sans effet ailleurs.
+    func tick() {
+        guard settings.haptics, !Store.snapshotMode else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
     func setBar(_ inside: Bool) {
         if inside {
             barWork?.cancel(); barWork = nil
-            if !barHover { barOpenedAt = Date(); barHover = true }
+            if !barHover { barOpenedAt = Date(); barHover = true; tick() }
         } else if barWork == nil && barHover {
             let w = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
@@ -191,7 +197,7 @@ final class Store: ObservableObject {
         if inside {
             setBar(true)
             if hoveredID == id { return }
-            if hoveredID != nil || pinnedID != nil { hoveredID = id; return }
+            if hoveredID != nil || pinnedID != nil { hoveredID = id; tick(); return }
             let settle = max(0.35, barOpenedAt.timeIntervalSinceNow + 0.9)
             let w = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }

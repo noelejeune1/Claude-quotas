@@ -84,6 +84,7 @@ struct SettingsView: View {
                     ForEach(Edge.allCases) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
             }
+            Toggle("Retour haptique au survol (trackpad)", isOn: $store.settings.haptics)
             Toggle("Lancer au démarrage du Mac", isOn: $store.launchAtLogin)
                 .onChange(of: store.launchAtLogin) { v in Autostart.set(v) }
         }

@@ -59,6 +59,7 @@ struct Settings: Codable, Equatable {
     var schema = Settings.currentSchema      // version du format des réglages
     var period: Period = .d7
     var edge: Edge = .right
+    var haptics = true               // petite vibration du trackpad au survol
     var autoCheckUpdates = false     // désactivé par défaut : l'app n'accède au réseau que si l'utilisateur le demande
 
     init() {}
@@ -68,6 +69,7 @@ struct Settings: Codable, Equatable {
         schema = try c.decodeIfPresent(Int.self, forKey: .schema) ?? 1
         period = try c.decodeIfPresent(Period.self, forKey: .period) ?? .d7
         edge = try c.decodeIfPresent(Edge.self, forKey: .edge) ?? .right
+        haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
     }
 

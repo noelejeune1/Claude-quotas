@@ -21,6 +21,14 @@ jobs:
           CQ_COMMIT: ${{ github.sha }}
         run: ./build.sh --build-only
 
+      - name: Tests (PR uniquement)
+        if: github.event_name == 'pull_request'
+        run: |
+          rm -rf "$RUNNER_TEMP/t" && mkdir "$RUNNER_TEMP/t"
+          ditto --norsrc --noextattr "build/Claude Quota.app" "$RUNNER_TEMP/t/Claude Quota.app"
+          codesign --force --sign - "$RUNNER_TEMP/t/Claude Quota.app"
+          "$RUNNER_TEMP/t/Claude Quota.app/Contents/MacOS/ClaudeQuota" --selftest
+
       - name: Archive
         run: ditto -c -k --keepParent "build/Claude Quota.app" ClaudeQuota-macOS.zip
 

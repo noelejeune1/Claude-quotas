@@ -89,7 +89,7 @@ cd Claude-quotas
 Clique sur l'engrenage (dans la barre ou le panneau), ou sur l'icône de la barre des menus :
 
 - **Quotas** : les limites de ton compte (un clic ouvre le détail), l'état du connecteur et la commande pour l'installer.
-- **Barre** : côté de l'écran (droite ou gauche), lancement au démarrage du Mac.
+- **Barre** : côté de l'écran (droite ou gauche), retour haptique au survol (petite vibration du trackpad Force Touch, désactivable), lancement au démarrage du Mac.
 
 ## Mises à jour
 
@@ -138,6 +138,10 @@ Modes de contrôle, sans interface :
 ```
 
 La CI (`.github/workflows/build.yml`) compile l'app à chaque push sur `main` et publie le `.zip` dans la release `latest`, avec le commit et la somme SHA-256 (c'est ce que lit le bouton de mise à jour). Le commit est écrit dans l'`Info.plist` de l'app par `build.sh` (clé `CQCommit`).
+
+## Contribuer
+
+Tout le monde peut proposer une modification : fork, branche, Pull Request. La CI compile et lance les tests sur chaque PR, et rien n'est fusionné (donc diffusé) sans la validation du mainteneur. Détails dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Avertissement
 

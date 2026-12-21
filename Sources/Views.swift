@@ -525,6 +525,19 @@ struct DotView: View {
     }
 }
 
+extension View {
+    /// Les éléments de la barre poussent l'un après l'autre à l'ouverture ; à la fermeture ils
+    /// s'effacent tout de suite et ensemble, avant que la forme noire ait fini de se refermer
+    /// (sinon on les voit traîner deux images après elle).
+    func ringPop(_ grown: Bool, index: Int, right: Bool) -> some View {
+        self
+            .scaleEffect(grown ? 1 : 0.2, anchor: right ? .trailing : .leading)
+            .opacity(grown ? 1 : 0)
+            .animation(grown ? .spring(response: 0.55, dampingFraction: 0.74).delay(0.10 + 0.09 * Double(index))
+                             : .easeIn(duration: 0.16), value: grown)
+    }
+}
+
 /// Un anneau de la barre : il « pousse » l'un après l'autre quand la barre s'ouvre.
 struct RingRow: View {
     @ObservedObject var store: Store
@@ -537,9 +550,7 @@ struct RingRow: View {
             .frame(height: store.rowH)
             .contentShape(Rectangle())
             .onTapGesture { store.openDetail() }
-            .scaleEffect(store.isGrown ? 1 : 0.2, anchor: right ? .trailing : .leading)
-            .opacity(store.isGrown ? 1 : 0)
-            .animation(.spring(response: 0.55, dampingFraction: 0.74).delay(0.10 + 0.09 * Double(index)), value: store.isGrown)
+            .ringPop(store.isGrown, index: index, right: right)
             .background(HoverZone { store.setRow(row.id, $0) })
     }
 }
@@ -690,9 +701,7 @@ struct GearButton: View {
         }
         .buttonStyle(.plain)
         .frame(width: ringColumn)
-        .scaleEffect(store.isGrown ? 1 : 0.2, anchor: right ? .trailing : .leading)
-        .opacity(store.isGrown ? 1 : 0)
-        .animation(.spring(response: 0.55, dampingFraction: 0.74).delay(0.10 + 0.09 * Double(index)), value: store.isGrown)
+        .ringPop(store.isGrown, index: index, right: right)
     }
 }
 

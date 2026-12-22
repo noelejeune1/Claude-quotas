@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel     # Intel : les machines Apple Silicon de GitHub sont parfois saturées
+    runs-on: macos-26-intel     # Intel (moins saturé), même Xcode que macos-latest
     permissions:
       contents: write   # nécessaire pour (re)publier la release « latest »
     steps:
@@ -19,15 +19,19 @@ jobs:
       - name: Compiler (universel arm64 + x86_64)
         env:
           CQ_COMMIT: ${{ github.sha }}
-        run: ./build.sh --build-only
+        shell: bash
+        run: |
+          # Les erreurs remontent en annotations, visibles sans ouvrir le journal.
+          ./build.sh --build-only 2>&1 | tee build.log || { grep "error" build.log | head -10 | sed 's/^/::error::/'; exit 1; }
 
       # Un test en échec arrête le job : rien n'est publié.
       - name: Tests (avant toute publication)
+        shell: bash
         run: |
           rm -rf "$RUNNER_TEMP/t" && mkdir "$RUNNER_TEMP/t"
           ditto --norsrc --noextattr "build/Claude Quota.app" "$RUNNER_TEMP/t/Claude Quota.app"
           codesign --force --sign - "$RUNNER_TEMP/t/Claude Quota.app"
-          "$RUNNER_TEMP/t/Claude Quota.app/Contents/MacOS/ClaudeQuota" --selftest
+          "$RUNNER_TEMP/t/Claude Quota.app/Contents/MacOS/ClaudeQuota" --selftest 2>&1 | tee test.log || { grep "ÉCHEC" test.log | head -10 | sed 's/^/::error::/'; exit 1; }
 
       - name: Archive
         run: ditto -c -k --keepParent "build/Claude Quota.app" ClaudeQuota-macOS.zip

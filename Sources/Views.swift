@@ -633,7 +633,9 @@ struct BarView: View {
                     .onTapGesture { store.openDetail() }
                     .offset(x: right ? -cardOverlap : cardOverlap, y: cardTop(idx) - cardHeight / 2)
                     .animation(.spring(response: 0.55, dampingFraction: 0.62), value: idx)
-                    .transition(.opacity.animation(.easeOut(duration: 0.3).delay(0.22)))
+                    // le texte arrive après la forme, mais s'efface avant qu'elle se referme
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.3).delay(0.22)),
+                                            removal: .opacity.animation(.easeIn(duration: 0.1))))
             }
         }
     }

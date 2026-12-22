@@ -48,7 +48,7 @@ func runSelftest() -> Bool {
         o["schema"] = schema
         defaults.set(try! JSONSerialization.data(withJSONObject: o), forKey: Settings.key)
     }
-    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "hapticLevel", "celebrate", "autoCheckUpdates"]
+    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "hapticLevel", "celebrate", "liveUsage", "autoCheckUpdates"]
 
     print("— Migration des préférences")
     for choice in ["real", "live", "manual", "demo", "inconnue"] {
@@ -185,6 +185,30 @@ func runSelftest() -> Bool {
     s.settings.celebrate = false
     s.celebrate(.fiveHour, previous: 50)
     check("animation désactivée : rien ne s'affiche", s.celebration == nil)
+
+    print("— Quota du compte")
+    let now = Date(timeIntervalSince1970: 1797949285)        // 22 décembre 2026, vers 15 h 21 à Paris
+    let text = """
+    You are currently using your subscription to power your Claude Code usage
+
+    Current session: 34% used · 3h 4m of 5h · resets Dec 22 at 6pm (Europe/Paris)
+    Current week (all models): 31% used · day 4 of 7 · resets Dec 25 at 5:59pm (Europe/Paris)
+    """
+    let acc = AccountUsage.parse(text, now: now)
+    let six = Store.iso2.date(from: "2026-12-22T17:00:00Z")
+    check("pourcentages et heure de remise à zéro lus",
+          acc["five_hour"]?.percent == 34 && acc["five_hour"]?.resetsAt == six && acc["seven_day"]?.percent == 31)
+    check("heure sans jour : la prochaine", AccountUsage.date("6pm (Europe/Paris)", now: now) == six)
+    check("janvier annoncé en décembre : année suivante",
+          AccountUsage.date("Jan 1 at 6pm (Europe/Paris)", now: now) == Store.iso2.date(from: "2027-01-01T17:00:00Z"))
+    let stale = LimitWindow(percent: 20, resetsAt: six, measuredAt: now.addingTimeInterval(-600))
+    check("l'usage d'un autre appareil remplace la mesure locale",
+          AccountUsage.merge(local: stale, account: acc["five_hour"], now: now)?.percent == 34)
+    let newer = LimitWindow(percent: 36, resetsAt: six, measuredAt: now.addingTimeInterval(60))
+    check("une mesure locale plus récente est gardée",
+          AccountUsage.merge(local: newer, account: acc["five_hour"], now: now)?.percent == 36)
+    check("réponse qui n'est pas la commande : on arrête",
+          AccountUsage.decode(Data(#"{"result":"bonjour"}"#.utf8)) == .failure(.unsupported))
 
     print(ok ? "TOUT EST OK" : "DES TESTS ONT ÉCHOUÉ")
     return ok

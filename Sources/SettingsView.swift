@@ -52,10 +52,30 @@ struct SettingsView: View {
                 else { QuotaStateView(state: store.quotaState, retry: store.retry) }
                 Button("Voir le détail") { store.openDetail() }
             }
+            group("Tous tes appareils") { account }
             group("Connecteur") { connector }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
+    }
+
+    /// Suivi de ce qui est consommé sur les autres appareils.
+    @ViewBuilder var account: some View {
+        Toggle("Actualiser le quota depuis ton compte Claude", isOn: $store.settings.liveUsage)
+            .onChange(of: store.settings.liveUsage) { on in
+                if on { store.refreshAccount(minAge: 0) }
+                store.refresh()
+            }
+        Text("Compte aussi ce que tu consommes sur un autre ordinateur (Mac ou Windows), sur claude.ai ou sur téléphone. "
+             + "Claude Code, installé sur ce Mac, interroge Anthropic toutes les 2 minutes, sans consommer de quota.")
+            .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        if store.settings.liveUsage, let f = store.accountFailure {
+            Label(f == .notFound ? "Claude Code est introuvable sur ce Mac."
+                  : f == .unsupported ? "Cette version de Claude Code ne donne pas le quota : mets-la à jour, puis relance l'app."
+                  : "Impossible de joindre le compte pour l'instant, nouvel essai dans 2 minutes.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundColor(.orange)
+        }
     }
 
     /// Résumé des limites ; un clic ouvre le détail.
@@ -117,14 +137,15 @@ struct SettingsView: View {
 
     /// État du connecteur et commande pour l'installer.
     @ViewBuilder var connector: some View {
-        if let m = store.real.measuredAt {
+        let installed = FileManager.default.fileExists(atPath: LimitsReader.dir.appendingPathComponent("limits.json").path)
+        if installed, let m = store.real.measuredAt {
             Label("Connecteur actif. Dernière mesure il y a \(untilStr(Date(), now: m)).", systemImage: "checkmark.circle.fill")
                 .font(.caption).foregroundColor(Color(hex: "#4FE3C1"))
         } else if store.quotaState.canRetry {
             Label("Le connecteur est installé, mais son fichier est illisible.", systemImage: "exclamationmark.triangle.fill")
                 .font(.caption).foregroundColor(.orange)
         } else {
-            Label("Aucune mesure pour l'instant : installe le connecteur.", systemImage: "exclamationmark.triangle.fill")
+            Label("Connecteur absent : il sert au contexte, au temps des réponses et au détail jour par jour.", systemImage: "exclamationmark.triangle.fill")
                 .font(.caption).foregroundColor(.orange)
         }
         Text("Dans un terminal, lance Claude Code puis tape cette commande (une seule fois) :")

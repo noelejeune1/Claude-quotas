@@ -41,6 +41,11 @@ final class Store: ObservableObject {
     @Published var tab: Int = 0
     @Published var launchAtLogin: Bool = false
     var openSettings: () -> Void = {}
+    /// Quota du compte entier (tous les appareils), demandé à Claude Code.
+    private(set) var accountWindows: [String: LimitWindow] = [:]
+    @Published var accountFailure: AccountUsage.Failure? = nil
+    private var accountAsked = Date.distantPast
+    private var accountBusy = false
     static var snapshotMode = false
     let persist: Bool
     private var barWork: DispatchWorkItem?
@@ -206,7 +211,7 @@ final class Store: ObservableObject {
     func setBar(_ inside: Bool) {
         if inside {
             barWork?.cancel(); barWork = nil
-            if !barHover { barOpenedAt = Date(); barHover = true; tick() }
+            if !barHover { barOpenedAt = Date(); barHover = true; tick(); refreshAccount(minAge: 30) }
         } else if barWork == nil && barHover {
             let w = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
@@ -298,6 +303,25 @@ final class Store: ObservableObject {
         refresh()
     }
 
+    /// Demande le quota du compte, au plus une fois par `minAge` secondes.
+    func refreshAccount(minAge: TimeInterval = 110) {
+        guard settings.liveUsage, persist, !Store.snapshotMode, !accountBusy, accountFailure != .unsupported,
+              Date().timeIntervalSince(accountAsked) >= minAge else { return }
+        accountBusy = true
+        accountAsked = Date()
+        DispatchQueue.global(qos: .utility).async {
+            let result = AccountUsage.fetch()
+            DispatchQueue.main.async {
+                self.accountBusy = false
+                switch result {
+                case .success(let w): self.accountWindows = w; self.accountFailure = nil
+                case .failure(let f): self.accountFailure = f
+                }
+                self.refresh()
+            }
+        }
+    }
+
     /// Relit les logs (hors du thread principal). Les demandes qui arrivent pendant une lecture sont regroupées.
     func refresh() {
         if refreshing { pendingRefresh = true; return }
@@ -312,9 +336,10 @@ final class Store: ObservableObject {
             let limits = LimitsReader.read(from: limitsDir)
             DispatchQueue.main.async {
                 let old = self.real, wasLoaded = self.realLoaded
-                self.real = limits
+                let merged = AccountUsage.apply(self.settings.liveUsage ? self.accountWindows : [:], to: limits)
+                self.real = merged
                 self.realLoaded = true
-                if wasLoaded, let (k, p) = Store.resetEvent(old: old, new: limits) { self.celebrate(k, previous: p) }
+                if wasLoaded, let (k, p) = Store.resetEvent(old: old, new: merged) { self.celebrate(k, previous: p) }
                 self.usage = r.usage
                 self.sessions = r.sessions
                 self.refreshing = false

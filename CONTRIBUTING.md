@@ -20,7 +20,7 @@ Merci de vouloir aider ! Tout le monde peut proposer une modification : rien n'e
 
 - **Pas de numéro de version** à modifier : le mainteneur s'en charge au moment de publier.
 - **Les quotas viennent du connecteur** (`mod/`) et des journaux locaux de Claude Code : pas d'estimation, pas de valeur inventée.
-- **L'app ne contacte le réseau que pour la mise à jour**, et seulement si l'utilisateur le demande. Ne pas ajouter d'autre appel réseau, ni de télémétrie.
+- **L'app ne contacte elle-même le réseau que pour la mise à jour**, et seulement si l'utilisateur le demande. Le quota du compte passe par la commande `/usage` de Claude Code (`Sources/Account.swift`). Ne pas ajouter d'autre appel réseau, ni de télémétrie, ni de lecture d'identifiants.
 - Les textes de l'interface sont en français, écrits directement dans le code (pas de localisation).
 - Si tu ajoutes un comportement, ajoute le test correspondant dans `Sources/SelfTest.swift`.
 - Garde les PR petites et centrées sur un seul sujet.

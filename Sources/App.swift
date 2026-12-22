@@ -147,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         layoutPanel()
         store.refresh()
+        store.refreshAccount()
         // Mise à jour en direct : dès que Claude Code écrit dans ses logs. Le minuteur sert de filet de sécurité
         // (et démarre la surveillance si le dossier de logs n'existait pas encore).
         watcher = LogWatcher { [weak self] in self?.store.scheduleRefresh() }
@@ -154,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.watcher?.start()
             self?.store.refresh()
+            self?.store.refreshAccount()
         }
 
         // Vérification des mises à jour : seulement si l'utilisateur l'a activée (au lancement, puis toutes les 6 h)

@@ -6,6 +6,7 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore: ['windows/**']   # la version Windows ne republie pas l'app Mac
   pull_request:
 
 jobs:

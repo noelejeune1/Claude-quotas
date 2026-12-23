@@ -1,0 +1,38 @@
+name: windows
+
+# Compile et teste la version Windows quand son dossier change. Ne publie rien.
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler (compilateur C# fourni avec Windows, comme install.ps1)
+        shell: powershell
+        run: |
+          $net = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          New-Item -ItemType Directory -Force build | Out-Null
+          & "$net\csc.exe" /nologo /utf8output /codepage:65001 /target:winexe /out:build\ClaudeQuota.exe `
+              /lib:"$net\WPF" /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll `
+              /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
+              /resource:"ClaudeLogo.png",ClaudeLogo.png (Get-ChildItem windows\*.cs).FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Tests
+        shell: powershell
+        run: |
+          $p = Start-Process build\ClaudeQuota.exe -ArgumentList --selftest -PassThru -RedirectStandardOutput test.log
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output "::error::Les tests ne se terminent pas"; exit 1 }
+          Get-Content test.log -Encoding Default
+          exit $p.ExitCode

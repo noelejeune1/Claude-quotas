@@ -6,6 +6,9 @@ import Foundation
 // ailleurs (autre ordinateur Mac ou Windows, claude.ai, téléphone), on demande à Claude Code, déjà
 // installé, sa commande « /usage » : c'est lui qui contacte Anthropic avec sa propre connexion.
 // L'app ne lit aucun identifiant, et cette commande ne consomme pas de quota.
+//
+// Hors ligne, « /usage » ressort sans le dire les derniers chiffres gardés par Claude Code. Pour ne pas les
+// présenter comme neufs, l'app lit aussi l'heure à laquelle il les a reçus (ce seul nombre, dans .claude.json).
 
 enum AccountUsage {
     enum Failure: Error, Equatable {
@@ -53,7 +56,17 @@ enum AccountUsage {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         kill.cancel()
-        return decode(data)
+        let config = (current["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) } ?? fm.homeDirectoryForCurrentUser)
+            .appendingPathComponent(".claude.json")
+        return decode(data).map { dated($0, config: try? Data(contentsOf: config)) }
+    }
+
+    /// Date les chiffres du moment où Claude Code les a reçus d'Anthropic, pas de celui où on les lui demande.
+    static func dated(_ windows: [String: LimitWindow], config: Data?, now: Date = Date()) -> [String: LimitWindow] {
+        guard let d = config, let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let ms = (o["cachedUsageUtilization"] as? [String: Any])?["fetchedAtMs"] as? Double,
+              ms / 1000 <= now.timeIntervalSince1970 else { return windows }     // inconnu : l'heure de la demande
+        return windows.mapValues { var w = $0; w.measuredAt = Date(timeIntervalSince1970: ms / 1000); return w }
     }
 
     static func decode(_ data: Data, now: Date = Date()) -> Result<[String: LimitWindow], Failure> {
@@ -82,7 +95,7 @@ enum AccountUsage {
         return out
     }
 
-    /// « Dec 22 at 6pm (Europe/Paris) » ou « 5:59pm (Europe/Paris) » : sans année, parfois sans jour.
+    /// « Dec 22 at 6pm (Europe/Paris) », « Jan 1, 2027 at 6pm (…) » ou « 5:59pm (…) » : année et jour facultatifs.
     static func date(_ raw: String, now: Date) -> Date? {
         var s = raw.trimmingCharacters(in: .whitespaces)
         var zone = TimeZone.current
@@ -96,10 +109,11 @@ enum AccountUsage {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = zone
-        for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "h:mma", "ha"] {
+        for format in ["MMM d, yyyy 'at' h:mma", "MMM d, yyyy 'at' ha", "MMM d 'at' h:mma", "MMM d 'at' ha", "h:mma", "ha"] {
             f.dateFormat = format
             guard let parsed = f.date(from: s) else { continue }
             let hasDay = format.hasPrefix("MMM")
+            if format.contains("yyyy") { return parsed }     // année écrite : la date est complète
             var c = cal.dateComponents(hasDay ? [.month, .day, .hour, .minute] : [.hour, .minute], from: parsed)
             let today = cal.dateComponents([.year, .month, .day], from: now)
             c.year = today.year
@@ -112,14 +126,16 @@ enum AccountUsage {
         return nil
     }
 
-    /// Réunit la mesure locale (connecteur) et celle du compte.
+    /// Au-delà, la réponse du compte est trop ancienne pour départager un ancien connecteur.
+    static let trust: TimeInterval = 600
+
+    /// Réunit la mesure locale (connecteur) et celle du compte : la plus récente l'emporte, qu'elle monte
+    /// ou qu'elle baisse (une réinitialisation peut arriver avant la date prévue).
     static func merge(local: LimitWindow?, account: LimitWindow?, now: Date = Date()) -> LimitWindow? {
         guard var a = account else { return local }
         if let r = a.resetsAt, r <= now { a = LimitWindow(percent: 0, resetsAt: nil, measuredAt: a.measuredAt, didReset: true) }
         guard let l = local else { return a }
-        if a.measuredAt >= l.measuredAt { return a }
-        // Mesure locale plus récente : une session restée inactive ne doit pas faire reculer le chiffre.
-        if let la = l.resetsAt, let ra = a.resetsAt, abs(la.timeIntervalSince(ra)) <= 600, a.percent > l.percent { return a }
+        if a.measuredAt >= l.measuredAt || (!l.confirmed && now.timeIntervalSince(a.measuredAt) <= trust) { return a }
         return l
     }
 

@@ -55,3 +55,66 @@ test('la consommation du jour additionne les hausses, remise à zéro comprise',
   h = track(h, w(3, '2026-12-25T12:00:00Z'), '2026-12-18')
   expect(h.days['2026-12-18']).toBe(7)
 })
+
+// Réinitialisation anticipée (ex. réinitialisation offerte) : la consommation retombe avant l'heure prévue.
+for (const [nom, date] of [
+  ['même date de remise à zéro', R],
+  ['nouvelle date, plus tard', '2026-12-18T15:00:00Z'],
+  ['nouvelle date, plus tôt', '2026-12-18T11:00:00Z'],
+] as const) {
+  test(`réinitialisation anticipée (${nom}) : la nouvelle valeur l’emporte`, async ($, on) => {
+    let file = JSON.stringify({ updatedAt: NOW - 60_000, windows: { five_hour: { percentUsed: 90, resetsAt: R, measuredAt: NOW - 60_000 } } })
+    on('env.get', () => ({ value: '/home/test' }))
+    on('clock.now', () => ({ value: NOW }))
+    on('session.id', () => ({ value: 'abc' }))
+    on('fs.read', (_, e) => ({ value: e.path.endsWith('limits.json') ? file : '' }))
+    on('fs.write', (_, e) => {
+      if (e.path.endsWith('limits.json')) file = e.text
+      return { value: undefined }
+    })
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+
+    await $.session.measure({
+      context: { window: 200000 },
+      rateLimits: [{ kind: 'five_hour', percentUsed: 0, resetsAt: date }],
+      changed: ['rateLimits'],
+    })
+
+    expect(JSON.parse(file).windows.five_hour.percentUsed).toBe(0)
+    expect(JSON.parse(file).windows.five_hour.resetsAt).toBe(date)
+  })
+}
+
+test('après une réinitialisation, une session inactive ne ramène pas l’ancien chiffre', async ($, on) => {
+  let file = JSON.stringify({ updatedAt: NOW, windows: { five_hour: { percentUsed: 1, resetsAt: R, measuredAt: NOW } } })
+  on('env.get', () => ({ value: '/home/test' }))
+  on('clock.now', () => ({ value: NOW + 1000 }))
+  on('session.id', () => ({ value: 'vieille' }))
+  on('fs.read', (_, e) => ({ value: e.path.endsWith('limits.json') ? file : '' }))
+  on('fs.write', (_, e) => {
+    if (e.path.endsWith('limits.json')) file = e.text
+    return { value: undefined }
+  })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+
+  // seul le contexte a bougé : ces limites sont celles d'avant, pas une nouvelle réponse
+  await $.session.measure({
+    context: { window: 200000, tokens: 1000, percent: 1 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 90, resetsAt: R }],
+    changed: ['context'],
+  })
+
+  expect(JSON.parse(file).windows.five_hour.percentUsed).toBe(1)
+  expect(JSON.parse(file).windows.five_hour.measuredAt).toBe(NOW)
+})
+
+test('réinitialisation anticipée : la consommation du jour repart de la nouvelle valeur', async () => {
+  const w = (percentUsed: number) => ({ percentUsed, resetsAt: R, measuredAt: NOW })
+  let h = track({ days: {} }, w(40), '2026-12-18')
+  h = track(h, w(80), '2026-12-18')
+  h = track(h, w(3), '2026-12-18') // réinitialisation
+  h = track(h, w(10), '2026-12-18')
+  expect(h.days['2026-12-18']).toBe(50)
+  h = track(h, w(9), '2026-12-18') // petit écart entre deux sessions : pas une réinitialisation
+  expect(h.days['2026-12-18']).toBe(50)
+})

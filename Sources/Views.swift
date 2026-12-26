@@ -111,7 +111,12 @@ struct CardContent: View {
             HStack(spacing: 10) {
                 Text(row.cfg.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
                 Spacer(minLength: 4)
-                Text(row.note).font(.system(size: 10)).foregroundColor(.white.opacity(0.6)).lineLimit(1).fixedSize()
+                if row.id != "rctx", store.staleReason() != nil {     // chiffres périmés : on donne leur heure
+                    Text("⚠︎ " + (store.updatedAt.map { DetailView.hm.string(from: $0) } ?? ""))
+                        .font(.system(size: 10)).foregroundColor(Color(hex: "#FFB547")).lineLimit(1).fixedSize()
+                } else {
+                    Text(row.note).font(.system(size: 10)).foregroundColor(.white.opacity(0.6)).lineLimit(1).fixedSize()
+                }
                 Button(action: { store.pinnedID = pinned ? nil : row.id }) {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 11))
@@ -175,11 +180,22 @@ struct DetailView: View {
         let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
     }()
 
-    var footnote: String {
-        guard store.quotaState == .ready, let m = store.real.measuredAt else { return "" }
-        let age = Int(-m.timeIntervalSinceNow / 60)
-        return L("Mesuré par Claude Code ", "Measured by Claude Code ")
-            + (age < 1 ? L("à l'instant.", "just now.") : L("il y a \(untilStr(Date(), now: m)).", "\(untilStr(Date(), now: m)) ago."))
+    /// Heure de la dernière mesure, alerte si les chiffres sont périmés, et actualisation forcée.
+    var freshness: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let why = store.staleReason() {
+                    Label(why, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundColor(Color(hex: "#FFB547")).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(store.accountBusy ? L("Actualisation…", "Refreshing…") : store.updatedText)
+                    .font(.caption).foregroundColor(.white.opacity(0.45))
+            }
+            Spacer(minLength: 0)
+            iconButton("arrow.clockwise", size: 11) { store.forceRefresh() }
+                .help(L("Actualiser maintenant", "Refresh now"))
+        }
     }
 
     func markRow(_ r: Row, bold: Bool = false) -> some View {
@@ -308,7 +324,7 @@ struct DetailView: View {
                 .font(.system(size: 13))
             }
             Spacer(minLength: 0)
-            Text(footnote).font(.caption).foregroundColor(.white.opacity(0.45))
+            freshness
         }
     }
 

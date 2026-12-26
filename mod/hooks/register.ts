@@ -4,31 +4,38 @@ import type { EngineInterface, Register, SessionMeasureInput } from 'claude-code
 // telles que renvoyées par l'API) et le remplissage du contexte. Ce module les écrit dans
 // ~/.claude/claude-quota/, que l'app lit. Aucun appel réseau, aucun accès aux identifiants.
 
-export type Win = { percentUsed: number; resetsAt?: string; measuredAt: number }
-export type Limits = { updatedAt: number; windows: Record<string, Win> }
+/** `live` : valeur reçue avec une réponse qui vient d’arriver (et non répétée par une session inactive). */
+export type Win = { percentUsed: number; resetsAt?: string; measuredAt: number; live?: boolean }
+/** `v` : format du fichier. L’app signale un connecteur plus ancien, qui pouvait rester bloqué. */
+export type Limits = { v?: number; updatedAt: number; windows: Record<string, Win> }
 
 /** Deux heures de remise à zéro désignent la même fenêtre si elles diffèrent de moins de 5 minutes. */
 const SAME_WINDOW_MS = 5 * 60_000
 
 /**
- * Fusionne la lecture de cette session avec le fichier existant. Les limites sont celles du compte, et
- * plusieurs sessions écrivent le même fichier : une session restée inactive ne doit pas faire reculer
- * le chiffre. Dans une même fenêtre la consommation ne fait qu'augmenter.
+ * Fusionne la lecture de cette session avec le fichier existant.
+ *
+ * `fresh` : les limites viennent de changer dans cette session, donc d’une réponse qui vient d’arriver.
+ * La source fait alors foi, même si le chiffre baisse (réinitialisation anticipée ou offerte).
+ * Sinon (contexte seul, ouverture de session), la session répète peut-être une lecture ancienne :
+ * elle ne remplace rien, sauf pour ouvrir une fenêtre plus récente ou remplacer une fenêtre terminée.
  */
-export function merge(old: Limits | null, rates: SessionMeasureInput['rateLimits'], now: number): Limits {
+export function merge(old: Limits | null, rates: SessionMeasureInput['rateLimits'], now: number, fresh = false): Limits {
   const windows: Record<string, Win> = { ...(old?.windows ?? {}) }
   for (const r of rates) {
     const reset = r.resetsAt ? Date.parse(r.resetsAt) : NaN
     if (Number.isFinite(reset) && reset <= now) continue // lecture d'une fenêtre déjà terminée
     const prev = windows[r.kind]
     const prevReset = prev?.resetsAt ? Date.parse(prev.resetsAt) : NaN
-    if (prev && Number.isFinite(reset) && Number.isFinite(prevReset)) {
-      if (reset < prevReset - SAME_WINDOW_MS) continue // fenêtre plus ancienne
-      if (Math.abs(reset - prevReset) <= SAME_WINDOW_MS && r.percentUsed < prev.percentUsed) continue
-    }
-    windows[r.kind] = { percentUsed: r.percentUsed, resetsAt: r.resetsAt, measuredAt: now }
+    if (prev && !fresh && !(prevReset <= now || reset > prevReset + SAME_WINDOW_MS)) continue
+    windows[r.kind] = { percentUsed: r.percentUsed, resetsAt: r.resetsAt, measuredAt: now, ...(fresh ? { live: true } : {}) }
   }
-  return { updatedAt: now, windows }
+  return { v: 2, updatedAt: now, windows }
+}
+
+/** Une chute nette (plus de moitié, et d’au moins 5 points) est une remise à zéro, pas un écart de mesure. */
+export function isReset(before: number, after: number): boolean {
+  return after < before / 2 && before - after >= 5
 }
 
 /** Consommation de la limite hebdomadaire, jour par jour : somme des hausses entre deux mesures. */
@@ -37,13 +44,16 @@ export type History = { last?: Win; days: Record<string, number> }
 export function track(h: History, w: Win, day: string): History {
   const last = h.last
   let added = 0
+  let keep = w
   if (last) {
     const sameWindow = Math.abs(Date.parse(w.resetsAt ?? '') - Date.parse(last.resetsAt ?? '')) <= SAME_WINDOW_MS
-    added = sameWindow ? Math.max(0, w.percentUsed - last.percentUsed) : w.percentUsed
+    const early = isReset(last.percentUsed, w.percentUsed) // remise à zéro avant l’heure prévue
+    added = sameWindow && !early ? Math.max(0, w.percentUsed - last.percentUsed) : w.percentUsed
+    if (sameWindow && !early && w.percentUsed < last.percentUsed) keep = last // petit écart : ne pas recompter
   }
   const days = { ...h.days, [day]: Math.round(((h.days[day] ?? 0) + added) * 10) / 10 }
   const kept = Object.fromEntries(Object.entries(days).sort().slice(-14))
-  return { last: w, days: kept }
+  return { last: keep, days: kept }
 }
 
 /** Jour local AAAA-MM-JJ. */
@@ -85,7 +95,7 @@ async function saveTurn($: EngineInterface, turn: { state: 'running' | 'done'; d
 
 type Reading = Pick<SessionMeasureInput, 'context' | 'rateLimits'>
 
-async function save($: EngineInterface, u: Reading): Promise<void> {
+async function save($: EngineInterface, u: Reading, fresh = false): Promise<void> {
   try {
     const home = await $.env.get('HOME')
     if (!home) return
@@ -94,7 +104,7 @@ async function save($: EngineInterface, u: Reading): Promise<void> {
 
     if (u.rateLimits.length > 0) {
       const old = await readJson<Limits>($, `${dir}/limits.json`)
-      const merged = merge(old, u.rateLimits, now)
+      const merged = merge(old, u.rateLimits, now, fresh)
       await $.fs.write(`${dir}/limits.json`, JSON.stringify(merged))
       const week = merged.windows.seven_day
       if (week) {
@@ -140,7 +150,7 @@ export const register: Register = on => {
   })
 
   on('session.measure', async ($, e, next) => {
-    await save($, e)
+    await save($, e, e.changed.includes('rateLimits'))
     return next(e)
   })
 }

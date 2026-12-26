@@ -33,7 +33,7 @@ import CoreServices
     /// La fenêtre des réglages contient de vrais contrôles AppKit : on la dessine hors écran.
     func settingsShot(_ name: String) {
         let host = NSHostingView(rootView: SettingsView(store: s, close: {}))
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 660), styleMask: [.titled], backing: .buffered, defer: false)
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = .windowBackgroundColor
         w.contentView = host
@@ -70,6 +70,9 @@ import CoreServices
     s.barHover = true; shot("anneaux")
     s.hoveredID = "r7d"; shot("bulle")
     s.hoveredID = nil; s.detailOpen = true; shot("quotas")
+    s.accountFailure = .failed; shot("quotas-perimes")
+    s.detailOpen = false; s.hoveredID = "r7d"; shot("bulle-perimee")
+    s.hoveredID = nil; s.detailOpen = true; s.accountFailure = nil
     s.detailTab = 1; shot("sessions")
     s.history = [("mon-site", 12, 41_000_000, "opus"), ("mon-site", 3, 8_200_000, "sonnet"), ("api-backend", 5, 19_500_000, "sonnet"),
                  ("scripts", 9, 2_300_000, "haiku"), ("portfolio", 15, 6_100_000, "fable")].enumerated().map { i, x in

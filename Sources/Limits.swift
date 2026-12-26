@@ -11,6 +11,7 @@ struct LimitWindow: Equatable {
     var resetsAt: Date?
     var measuredAt: Date
     var didReset = false         // la fenêtre mesurée est terminée : la consommation est repartie de zéro
+    var confirmed = true         // faux : ancien connecteur, qui pouvait ré-horodater un chiffre périmé
 }
 
 struct ContextInfo: Equatable {
@@ -43,6 +44,7 @@ struct RealData: Equatable {
     var sevenDay: LimitWindow? = nil
     var contexts: [String: ContextInfo] = [:]     // par identifiant de session
     var error: String? = nil                      // fichier des limites présent mais illisible
+    var connectorOutdated = false                 // connecteur d'avant la 1.2 : reste bloqué après une réinitialisation
 
     var isConnected: Bool { fiveHour != nil || sevenDay != nil || !contexts.isEmpty }
     /// Contexte de la session mesurée le plus récemment.
@@ -67,15 +69,18 @@ enum LimitsReader {
         let limitsFile = dir.appendingPathComponent("limits.json")
         let unreadable = L("Le fichier \(limitsFile.lastPathComponent) du connecteur est illisible ou abîmé. Il sera réécrit à la prochaine réponse de Claude Code.",
                            "The connector file \(limitsFile.lastPathComponent) is unreadable or damaged. It will be rewritten at Claude Code's next reply.")
-        let windows = json(limitsFile)?["windows"] as? [String: Any]
+        let file = json(limitsFile)
+        let windows = file?["windows"] as? [String: Any]
+        if windows?.isEmpty == false { out.connectorOutdated = (file?["v"] as? Int ?? 1) < 2 }
         if windows == nil && fm.fileExists(atPath: limitsFile.path) { out.error = unreadable }
         if let windows = windows {
             func window(_ key: String) -> LimitWindow? {
                 guard let w = windows[key] as? [String: Any], let p = w["percentUsed"] as? Double,
                       let m = date(ms: w["measuredAt"]) else { return nil }
                 let reset = (w["resetsAt"] as? String).flatMap { Store.iso.date(from: $0) ?? Store.iso2.date(from: $0) }
-                if let r = reset, r <= now { return LimitWindow(percent: 0, resetsAt: nil, measuredAt: m, didReset: true) }
-                return LimitWindow(percent: p, resetsAt: reset, measuredAt: m)
+                let live = w["live"] as? Bool == true
+                if let r = reset, r <= now { return LimitWindow(percent: 0, resetsAt: nil, measuredAt: m, didReset: true, confirmed: live) }
+                return LimitWindow(percent: p, resetsAt: reset, measuredAt: m, confirmed: live)
             }
             out.fiveHour = window("five_hour")
             out.sevenDay = window("seven_day")

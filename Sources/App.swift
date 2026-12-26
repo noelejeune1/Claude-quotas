@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSettingsAction() { showSettings() }
-    @objc func refreshAction() { store.refresh() }
+    @objc func refreshAction() { store.forceRefresh() }
     @objc func updateAction() {
         store.tab = 2
         showSettings()
@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showSettings() {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 600),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 660),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Claude Quota"
             w.isReleasedWhenClosed = false

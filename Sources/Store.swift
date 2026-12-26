@@ -44,8 +44,9 @@ final class Store: ObservableObject {
     /// Quota du compte entier (tous les appareils), demandé à Claude Code.
     private(set) var accountWindows: [String: LimitWindow] = [:]
     @Published var accountFailure: AccountUsage.Failure? = nil
+    @Published var accountSuccess: Date? = nil        // dernière réponse du compte
+    @Published var accountBusy = false
     private var accountAsked = Date.distantPast
-    private var accountBusy = false
     static var snapshotMode = false
     let persist: Bool
     private var barWork: DispatchWorkItem?
@@ -120,6 +121,7 @@ final class Store: ObservableObject {
         case .loading, .empty: return Color(white: 0.55)
         case .failed: return Color(hex: "#FFB547")
         case .ready:
+            if staleReason() != nil { return Color(white: 0.55) }     // chiffres périmés : pas de vert rassurant
             let p = ringRows.prefix(2).map { $0.pct }.max() ?? 0
             return p >= 1 ? Color(hex: "#F26B6B") : (p >= 0.8 ? Color(hex: "#FFB547") : Color(hex: "#4FE3C1"))
         }
@@ -268,6 +270,8 @@ final class Store: ObservableObject {
             if let ro = o.resetsAt, let rn = n.resetsAt, rn.timeIntervalSince(ro) > 600, n.percent < o.percent {
                 return o.percent
             }
+            // réinitialisation anticipée : chute nette, quelle que soit la date annoncée
+            if n.percent < o.percent / 2 && o.percent - n.percent >= 5 { return o.percent }
             return nil
         }
         if let p = didReset(old.sevenDay, new.sevenDay) { return (.week, p) }
@@ -301,6 +305,8 @@ final class Store: ObservableObject {
     /// Bouton « Réessayer » après une erreur de lecture.
     func retry() {
         realLoaded = false
+        accountFailure = nil
+        refreshAccount(minAge: 0)
         refresh()
     }
 
@@ -315,12 +321,49 @@ final class Store: ObservableObject {
             DispatchQueue.main.async {
                 self.accountBusy = false
                 switch result {
-                case .success(let w): self.accountWindows = w; self.accountFailure = nil
+                case .success(let w): self.accountWindows = w; self.accountFailure = nil; self.accountSuccess = w.values.map { $0.measuredAt }.max()
                 case .failure(let f): self.accountFailure = f
                 }
                 self.refresh()
             }
         }
+    }
+
+    /// Actualisation demandée à la main : redemande le quota au compte sans attendre, même après un échec.
+    func forceRefresh() {
+        accountFailure = nil
+        refreshAccount(minAge: 0)
+        refresh()
+    }
+
+    // MARK: Fraîcheur des chiffres
+
+    /// Heure de la mesure la plus récente affichée.
+    var updatedAt: Date? { real.measuredAt }
+
+    /// Pourquoi les chiffres affichés ne sont peut-être plus bons ; nil s'ils sont à jour.
+    func staleReason(now: Date = Date()) -> String? {
+        guard quotaState == .ready, let m = updatedAt else { return nil }
+        // Claude Code absent ou incapable de répondre : on juge sur l'âge des mesures du connecteur.
+        let live = settings.liveUsage && accountFailure != .notFound && accountFailure != .unsupported
+        if live && accountFailure != nil {
+            return L("Actualisation impossible : chiffres peut-être périmés.", "Refresh failed: figures may be out of date.")
+        }
+        let limit: TimeInterval = live ? AccountUsage.trust : 3600
+        if now.timeIntervalSince(m) > limit {
+            return L("Aucune mesure récente : chiffres peut-être périmés.", "No recent reading: figures may be out of date.")
+        }
+        return nil
+    }
+
+    /// « Mis à jour à 18:42 » (avec le jour si ce n'est pas aujourd'hui).
+    var updatedText: String {
+        guard quotaState == .ready, let m = updatedAt else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: L("fr_FR", "en_US_POSIX"))
+        f.dateFormat = Calendar.current.isDateInToday(m) ? "HH:mm" : L("dd/MM 'à' HH:mm", "MMM d 'at' HH:mm")
+        let t = f.string(from: m)
+        return Calendar.current.isDateInToday(m) ? L("Mis à jour à \(t)", "Updated at \(t)") : L("Mis à jour le \(t)", "Updated on \(t)")
     }
 
     /// Relit les logs (hors du thread principal). Les demandes qui arrivent pendant une lecture sont regroupées.

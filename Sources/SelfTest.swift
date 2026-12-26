@@ -210,6 +210,66 @@ func runSelftest() -> Bool {
     check("réponse qui n'est pas la commande : on arrête",
           AccountUsage.decode(Data(#"{"result":"bonjour"}"#.utf8)) == .failure(.unsupported))
 
+    print("— Réinitialisation anticipée")
+    let soon = Date().addingTimeInterval(7200)
+    /// Fichier tel que l'écrit le connecteur installé jusqu'ici, resté bloqué à 90 % et ré-horodaté.
+    func stuck(_ reset: Date) -> RealData {
+        let w: [String: Any] = ["percentUsed": 90.0, "resetsAt": Store.iso.string(from: reset),
+                                "measuredAt": Date().timeIntervalSince1970 * 1000]
+        try? JSONSerialization.data(withJSONObject: ["windows": ["five_hour": w, "seven_day": w]])
+            .write(to: limits.appendingPathComponent("limits.json"))
+        return LimitsReader.read(from: limits)
+    }
+    for (label, newReset) in [("même date", soon), ("nouvelle date", soon.addingTimeInterval(3 * 86400))] {
+        let data = stuck(soon)
+        let after = LimitWindow(percent: 0, resetsAt: newReset, measuredAt: Date().addingTimeInterval(-60))
+        let shown = AccountUsage.apply(["five_hour": after, "seven_day": after], to: data)
+        check("installation bloquée (\(label)) : le compte, à 0 %, l'emporte",
+              shown.fiveHour?.percent == 0 && shown.sevenDay?.percent == 0 && shown.sevenDay?.resetsAt == newReset)
+    }
+    let before = LimitWindow(percent: 90, resetsAt: soon, measuredAt: Date())
+    for (label, newReset) in [("même date", soon), ("nouvelle date", soon.addingTimeInterval(3 * 86400))] {
+        let after = LimitWindow(percent: 0, resetsAt: newReset, measuredAt: Date())
+        var o = RealData(), n = RealData(); o.sevenDay = before; n.sevenDay = after
+        check("réinitialisation anticipée (\(label)) : fêtée", Store.resetEvent(old: o, new: n)?.0 == .week)
+    }
+    let yearly = AccountUsage.parse("Current week (all models): 15% used · day 2 of 7 · resets Jan 1, 2027 at 6pm (Europe/Paris)",
+                                    now: Date(timeIntervalSince1970: 1798306923))
+    check("date de remise à zéro écrite avec l'année",
+          yearly["seven_day"]?.resetsAt == Store.iso2.date(from: "2027-01-01T17:00:00Z"))
+
+    print("— Fraîcheur des chiffres")
+    writeLimitsFixture(limits)
+    let f = store()
+    read(f)
+    check("chiffres récents : pas d'alerte, heure affichée", f.staleReason() == nil && !f.updatedText.isEmpty)
+    check("sans nouvelle mesure depuis longtemps : périmés", f.staleReason(now: Date().addingTimeInterval(7200)) != nil)
+    f.accountFailure = .failed
+    check("compte injoignable : signalé", f.staleReason() != nil)
+    f.accountFailure = .notFound
+    check("sans Claude Code sur le Mac : pas d'alerte permanente si le connecteur mesure", f.staleReason() == nil)
+    f.accountFailure = .failed
+    f.forceRefresh()
+    check("actualisation forcée : l'échec précédent est oublié", f.accountFailure == nil)
+    check("ancien connecteur repéré", f.real.connectorOutdated)
+    try? Data(#"{"v":2,"windows":{"five_hour":{"percentUsed":5,"measuredAt":0,"live":true}}}"#.utf8)
+        .write(to: limits.appendingPathComponent("limits.json"))
+    let current = LimitsReader.read(from: limits)
+    check("nouveau connecteur : mesure sûre, rien à mettre à jour", !current.connectorOutdated && current.fiveHour?.confirmed == true)
+    let lower = LimitWindow(percent: 2, resetsAt: soon, measuredAt: Date())
+    let higher = LimitWindow(percent: 90, resetsAt: soon, measuredAt: Date().addingTimeInterval(-60))
+    check("mesure locale plus récente et plus basse : elle l'emporte", AccountUsage.merge(local: lower, account: higher)?.percent == 2)
+    check("remise à zéro normale, heure passée : 0 %",
+          AccountUsage.merge(local: nil, account: LimitWindow(percent: 90, resetsAt: Date().addingTimeInterval(-5), measuredAt: Date()))?.didReset == true)
+
+    let asked = ["five_hour": LimitWindow(percent: 90, resetsAt: soon, measuredAt: Date())]
+    let kept = Date().addingTimeInterval(-3600)
+    let cache = Data(#"{"cachedUsageUtilization":{"fetchedAtMs":\#(Int(kept.timeIntervalSince1970 * 1000))}}"#.utf8)
+    let old = AccountUsage.dated(asked, config: cache)["five_hour"]
+    check("chiffres ressortis du cache de Claude Code : datés de leur réception",
+          old.map { abs($0.measuredAt.timeIntervalSince(kept)) < 1 && $0.percent == 90 } ?? false)
+    check("sans cette information : heure de la demande", AccountUsage.dated(asked, config: nil) == asked)
+
     print("— Langue")
     s.settings.language = .en
     check("anglais : les textes changent", Edge.right.label == "Right" && QuotaState.empty.title == "No quota data")

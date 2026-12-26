@@ -42,7 +42,7 @@ struct SettingsView: View {
             .controlSize(.large)
         }
         .padding(20)
-        .frame(width: 520, height: 600)
+        .frame(width: 520, height: 660)
         .preferredColorScheme(.dark)
         .id(store.settings.language)          // tout redessiner quand la langue change
     }
@@ -85,6 +85,29 @@ struct SettingsView: View {
                   : L("Impossible de joindre le compte pour l'instant, nouvel essai dans 2 minutes.", "Can't reach the account right now, trying again in 2 minutes."),
                   systemImage: "exclamationmark.triangle.fill")
                 .font(.caption).foregroundColor(.orange)
+        }
+        HStack {
+            Text(store.accountBusy ? L("Actualisation…", "Refreshing…") : store.updatedText)
+                .font(.caption).foregroundColor(.secondary)
+            Spacer()
+            Button(L("Actualiser maintenant", "Refresh now")) { store.forceRefresh() }
+        }
+        if let why = store.staleReason(), store.accountFailure == nil || !store.settings.liveUsage {
+            Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundColor(.orange)
+        }
+    }
+
+    static let updateCommand = "claude plugin marketplace update quota-tools && claude plugin update quota-bridge@quota-tools"
+
+    func command(_ text: String) -> some View {
+        HStack {
+            Text(text).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(L("Copier", "Copy")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
         }
     }
 
@@ -158,15 +181,16 @@ struct SettingsView: View {
             Label(L("Connecteur absent : il sert au contexte, au temps des réponses et au détail jour par jour.", "No connector: it provides context, response times and the day-by-day detail."), systemImage: "exclamationmark.triangle.fill")
                 .font(.caption).foregroundColor(.orange)
         }
-        Text(L("Dans un terminal, lance Claude Code puis tape cette commande (une seule fois) :", "In a terminal, start Claude Code and type this command (only once):"))
-            .font(.caption).foregroundColor(.secondary)
-        HStack {
-            Text(SettingsView.installCommand).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-            Spacer()
-            Button(L("Copier", "Copy")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(SettingsView.installCommand, forType: .string)
-            }
+        if store.real.connectorOutdated {
+            Label(L("Connecteur à mettre à jour : il peut rester bloqué après une réinitialisation. Dans un terminal, lance :",
+                    "Connector needs an update: it can stay stuck after a limit reset. In a terminal, run:"),
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+            command(SettingsView.updateCommand)
+        } else {
+            Text(L("Dans un terminal, lance Claude Code puis tape cette commande (une seule fois) :", "In a terminal, start Claude Code and type this command (only once):"))
+                .font(.caption).foregroundColor(.secondary)
+            command(SettingsView.installCommand)
         }
         Text(L("Les chiffres se mettent à jour quand Claude Code répond. L'usage fait sur claude.ai compte dans les mêmes limites, mais n'apparaît qu'à la réponse suivante de Claude Code.", "Figures update when Claude Code replies. Usage on claude.ai counts toward the same limits."))
             .font(.caption).foregroundColor(.secondary)

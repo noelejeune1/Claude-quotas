@@ -127,11 +127,11 @@ struct CardContent: View {
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.usedText).font(.system(size: 20, weight: .semibold))
-                        Text("Utilisé").font(.caption).foregroundColor(.white.opacity(0.55))
+                        Text(L("Utilisé", "Used")).font(.caption).foregroundColor(.white.opacity(0.55))
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.leftText).font(.system(size: 20, weight: .semibold))
-                        Text("Restant").font(.caption).foregroundColor(.white.opacity(0.55))
+                        Text(L("Restant", "Left")).font(.caption).foregroundColor(.white.opacity(0.55))
                     }
                 }
             }
@@ -160,7 +160,7 @@ struct QuotaStateView: View {
                 Text(state.message).font(.caption).foregroundColor(.secondary)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
-            if state.canRetry { Button("Réessayer", action: retry) }
+            if state.canRetry { Button(L("Réessayer", "Retry"), action: retry) }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
@@ -178,7 +178,8 @@ struct DetailView: View {
     var footnote: String {
         guard store.quotaState == .ready, let m = store.real.measuredAt else { return "" }
         let age = Int(-m.timeIntervalSinceNow / 60)
-        return "Mesuré par Claude Code " + (age < 1 ? "à l'instant." : "il y a \(untilStr(Date(), now: m)).")
+        return L("Mesuré par Claude Code ", "Measured by Claude Code ")
+            + (age < 1 ? L("à l'instant.", "just now.") : L("il y a \(untilStr(Date(), now: m)).", "\(untilStr(Date(), now: m)) ago."))
     }
 
     func markRow(_ r: Row, bold: Bool = false) -> some View {
@@ -213,8 +214,8 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 chip("Quotas", on: store.detailTab == 0) { store.detailTab = 0 }
-                chip("Sessions du jour", on: store.detailTab == 1) { store.detailTab = 1 }
-                chip("Historique", on: store.detailTab == 2) { store.showHistory() }
+                chip(L("Sessions du jour", "Today's sessions"), on: store.detailTab == 1) { store.detailTab = 1 }
+                chip(L("Historique", "History"), on: store.detailTab == 2) { store.showHistory() }
                 Spacer()
                 iconButton("gearshape.fill") { store.openSettings() }
                 iconButton("xmark", size: 10) { store.detailOpen = false }
@@ -248,8 +249,8 @@ struct DetailView: View {
             if store.quotaState == .ready {
                 Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 8) {
                     GridRow {
-                        Text("Limite").gridColumnAlignment(.leading)
-                        Text("Utilisé"); Text("Restant"); Text("Remise à zéro")
+                        Text(L("Limite", "Limit")).gridColumnAlignment(.leading)
+                        Text(L("Utilisé", "Used")); Text(L("Restant", "Left")); Text(L("Remise à zéro", "Resets"))
                     }
                     .font(.caption).foregroundColor(.white.opacity(0.5))
                     ForEach(limits) { r in
@@ -257,7 +258,7 @@ struct DetailView: View {
                             markRow(r)
                             Text(r.usedText); Text(r.leftText)
                             Text(r.id == "rctx" ? (r.note.isEmpty ? "–" : r.note + " tok")
-                                                : (r.note.isEmpty ? "–" : r.note.replacingOccurrences(of: "↻ ", with: "dans ")))
+                                                : (r.note.isEmpty ? "–" : r.note.replacingOccurrences(of: "↻ ", with: L("dans ", "in "))))
                                 .foregroundColor(.white.opacity(0.65))
                         }
                     }
@@ -266,17 +267,17 @@ struct DetailView: View {
                 Divider().overlay(Color.white.opacity(0.15))
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Aujourd'hui").font(.caption).foregroundColor(.white.opacity(0.5))
-                        Text(store.real.todayOfWeek.map { String(format: "+%.0f%% de la semaine", $0) } ?? "–")
+                        Text(L("Aujourd'hui", "Today")).font(.caption).foregroundColor(.white.opacity(0.5))
+                        Text(store.real.todayOfWeek.map { String(format: L("+%.0f%% de la semaine", "+%.0f%% of the week"), $0) } ?? "–")
                             .font(.system(size: 13, weight: .semibold))
                         Text(tokStr(store.sessions.reduce(0) { $0 + $1.tokens }) + " tok")
                             .font(.caption).foregroundColor(.white.opacity(0.65))
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("Cette semaine (7 j)").font(.caption).foregroundColor(.white.opacity(0.5))
-                        Text(limits[1].unknown ? "–" : "\(limits[1].usedText) utilisés").font(.system(size: 13, weight: .semibold))
-                        Text(limits[1].note.replacingOccurrences(of: "↻ ", with: "remise à zéro dans "))
+                        Text(L("Cette semaine (7 j)", "This week (7 d)")).font(.caption).foregroundColor(.white.opacity(0.5))
+                        Text(limits[1].unknown ? "–" : L("\(limits[1].usedText) utilisés", "\(limits[1].usedText) used")).font(.system(size: 13, weight: .semibold))
+                        Text(limits[1].note.replacingOccurrences(of: "↻ ", with: L("remise à zéro dans ", "resets in ")))
                             .font(.caption).foregroundColor(.white.opacity(0.65))
                     }
                 }
@@ -285,10 +286,10 @@ struct DetailView: View {
                 QuotaStateView(state: store.quotaState, retry: store.retry)
                 Divider().overlay(Color.white.opacity(0.15))
             }
-            Text("Tokens consommés par modèle").font(.caption).foregroundColor(.white.opacity(0.5))
+            Text(L("Tokens consommés par modèle", "Tokens used by model")).font(.caption).foregroundColor(.white.opacity(0.5))
             periodChips
             if models.isEmpty {
-                Text("Aucun sur cette période.").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                Text(L("Aucun sur cette période.", "None over this period.")).font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
             }
             ForEach(models) { r in
                 HStack {
@@ -331,10 +332,10 @@ struct DetailView: View {
     func sessionExtra(_ s: SessionInfo) -> String {
         var parts: [String] = []
         if let p = store.real.contexts[s.id]?.percent {
-            parts.append(String(format: "Contexte %.0f%%", p))
+            parts.append(String(format: L("Contexte %.0f%%", "Context %.0f%%"), p))
         }
         if s.compactions > 0 {
-            var t = "\(s.compactions) compactage\(s.compactions > 1 ? "s" : "")"
+            var t = "\(s.compactions) \(L("compactage", "compaction"))\(plural(s.compactions))"
             if s.droppedTokens > 0 { t += " (−\(tokStr(s.droppedTokens)))" }
             parts.append(t)
         }
@@ -351,7 +352,7 @@ struct DetailView: View {
                     Text(s.project).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     if s.isLive {
                         Circle().fill(Color(hex: "#4FE3C1")).frame(width: 6, height: 6)
-                        Text("en cours").font(.system(size: 10)).foregroundColor(Color(hex: "#4FE3C1"))
+                        Text(L("en cours", "running")).font(.system(size: 10)).foregroundColor(Color(hex: "#4FE3C1"))
                     }
                 }
                 Text("\(DetailView.hm.string(from: s.start)) – \(DetailView.hm.string(from: s.end)) · \(duration(s)) · \(names.joined(separator: " + "))")
@@ -367,9 +368,12 @@ struct DetailView: View {
         }
     }
 
-    static let day: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "dd/MM/yy"; return f
-    }()
+    static var day: DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: L("fr_FR", "en_US_POSIX"))
+        f.dateFormat = L("dd/MM/yy", "MMM d, yyyy")
+        return f
+    }
 
     /// Total, détail entrée / sortie / cache, puis par modèle.
     func totals(_ title: String, _ subtitle: String, _ sessions: [HistorySession]) -> some View {
@@ -383,7 +387,8 @@ struct DetailView: View {
                 Text(tokStr(u.total) + " tok").font(.system(size: 20, weight: .semibold))
             }
             Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.5))
-            Text("Entrée \(tokStr(u.input)) · Sortie \(tokStr(u.output)) · Cache écrit \(tokStr(u.cacheW)) · relu \(tokStr(u.cacheR))")
+            Text(L("Entrée \(tokStr(u.input)) · Sortie \(tokStr(u.output)) · Cache écrit \(tokStr(u.cacheW)) · relu \(tokStr(u.cacheR))",
+                   "Input \(tokStr(u.input)) · Output \(tokStr(u.output)) · Cache write \(tokStr(u.cacheW)) · read \(tokStr(u.cacheR))"))
                 .font(.system(size: 11)).foregroundColor(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
             ForEach(ModelCfg.all.filter { byModel[$0.id] != nil }) { m in
                 HStack {
@@ -411,7 +416,7 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let p = projects.first(where: { $0.id == store.historyProject }) {
                     Button(action: { store.historyProject = nil }) {
-                        Label("Tous les projets", systemImage: "chevron.left").font(.system(size: 11, weight: .medium))
+                        Label(L("Tous les projets", "All projects"), systemImage: "chevron.left").font(.system(size: 11, weight: .medium))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundColor(.white.opacity(0.7))
@@ -419,8 +424,8 @@ struct DetailView: View {
                     Divider().overlay(Color.white.opacity(0.15))
                     scrolling(VStack(spacing: 8) { ForEach(p.sessions) { historyRow($0) } })
                 } else {
-                    totals("Tous les projets",
-                           "\(all.count) session\(all.count > 1 ? "s" : "") · \(projects.count) projet\(projects.count > 1 ? "s" : "") · depuis le \(since)", all)
+                    totals(L("Tous les projets", "All projects"),
+                           "\(all.count) session\(plural(all.count)) · \(projects.count) \(L("projet", "project"))\(plural(projects.count)) · \(L("depuis le", "since")) \(since)", all)
                     Divider().overlay(Color.white.opacity(0.15))
                     scrolling(VStack(spacing: 8) { ForEach(projects) { projectRow($0) } })
                 }
@@ -429,7 +434,7 @@ struct DetailView: View {
             VStack(spacing: 8) {
                 Spacer()
                 if store.history == nil && !Store.snapshotMode { ProgressView().controlSize(.small) }
-                Text(store.history == nil ? "Lecture de l'historique…" : "Aucune session Claude Code enregistrée.")
+                Text(store.history == nil ? L("Lecture de l'historique…", "Reading history…") : L("Aucune session Claude Code enregistrée.", "No Claude Code session recorded."))
                     .font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
                 Spacer()
             }
@@ -442,7 +447,7 @@ struct DetailView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(p.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text("\(p.sessions.count) session\(p.sessions.count > 1 ? "s" : "") · dernière le \(DetailView.day.string(from: p.sessions[0].end))")
+                    Text("\(p.sessions.count) session\(plural(p.sessions.count)) · \(L("dernière le", "last on")) \(DetailView.day.string(from: p.sessions[0].end))")
                         .font(.caption).foregroundColor(.white.opacity(0.5))
                 }
                 Spacer(minLength: 6)
@@ -458,7 +463,7 @@ struct DetailView: View {
         let names = ModelCfg.all.filter { s.models[$0.id] != nil }.map { $0.name.replacingOccurrences(of: "Claude ", with: "") }
         return HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(DetailView.day.string(from: s.start)) à \(DetailView.hm.string(from: s.start))").font(.system(size: 12, weight: .semibold))
+                Text("\(DetailView.day.string(from: s.start)) \(L("à", "at")) \(DetailView.hm.string(from: s.start))").font(.system(size: 12, weight: .semibold))
                 Text(names.joined(separator: " + ")).font(.caption).foregroundColor(.white.opacity(0.5))
             }
             Spacer()
@@ -474,7 +479,7 @@ struct DetailView: View {
             ForEach(waiting, id: \.sessionId) { t in turnLine(t) }   // session tout juste lancée
             if list.isEmpty {
                 Spacer()
-                Text("Aucune session Claude Code aujourd'hui.")
+                Text(L("Aucune session Claude Code aujourd'hui.", "No Claude Code session today."))
                     .font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity)
                 Spacer()
@@ -490,7 +495,7 @@ struct DetailView: View {
                 }
                 Divider().overlay(Color.white.opacity(0.15))
                 HStack {
-                    Text("\(list.count) session\(list.count > 1 ? "s" : "") aujourd'hui").font(.caption)
+                    Text(L("\(list.count) session\(plural(list.count)) aujourd'hui", "\(list.count) session\(plural(list.count)) today")).font(.caption)
                     Spacer()
                     Text("\(tokStr(tokens)) tok").font(.system(size: 12, weight: .semibold))
                 }
@@ -676,11 +681,11 @@ struct BarView: View {
         let right = store.settings.edge == .right
         HStack(alignment: .center, spacing: 10) {
             if right && store.detailOpen {
-                DetailView(store: store).transition(.scale(scale: 0.9, anchor: .trailing).combined(with: .opacity))
+                DetailView(store: store).id(store.settings.language).transition(.scale(scale: 0.9, anchor: .trailing).combined(with: .opacity))
             }
             pill(right)
             if !right && store.detailOpen {
-                DetailView(store: store).transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
+                DetailView(store: store).id(store.settings.language).transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: store.detailOpen)

@@ -9,7 +9,7 @@ import CoreServices
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published var settings: Settings { didSet { save() } }
+    @Published var settings: Settings { didSet { AppLanguage.current = settings.language; save() } }
     @Published var usage: [String: Usage] = [:]
     @Published var sessions: [SessionInfo] = []
     @Published var detailTab = 0
@@ -69,6 +69,7 @@ final class Store: ObservableObject {
         self.limitsDir = limitsDir
         scanner = LogScanner(roots: logRoots)
         settings = Settings.load(from: defaults, migrate: persist)
+        AppLanguage.current = settings.language
         Publishers.CombineLatest4($barHover, $hoveredID, $pinnedID, $detailOpen)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -105,12 +106,12 @@ final class Store: ObservableObject {
         }
         func note(_ w: LimitWindow?) -> String {
             guard let w = w else { return "" }
-            return w.didReset ? "remise à zéro" : (w.resetsAt == nil ? "" : "↻ " + untilStr(w.resetsAt))
+            return w.didReset ? L("remise à zéro", "reset") : (w.resetsAt == nil ? "" : "↻ " + untilStr(w.resetsAt))
         }
         let c = real.latestContext
-        return [row("r5h", "Session 5 h", "#B58CFF", real.fiveHour?.percent, 0, note(real.fiveHour)),
-                row("r7d", "Semaine 7 j", "#F26B6B", real.sevenDay?.percent, 0, note(real.sevenDay)),
-                row("rctx", "Contexte", "#4FE3C1", c?.percent, c?.tokens ?? 0, c.map { tokStr($0.tokens) } ?? "")]
+        return [row("r5h", L("Session 5 h", "5 h session"), "#B58CFF", real.fiveHour?.percent, 0, note(real.fiveHour)),
+                row("r7d", L("Semaine 7 j", "7 d week"), "#F26B6B", real.sevenDay?.percent, 0, note(real.sevenDay)),
+                row("rctx", L("Contexte", "Context"), "#4FE3C1", c?.percent, c?.tokens ?? 0, c.map { tokStr($0.tokens) } ?? "")]
     }
 
     /// La limite la plus proche d'être atteinte donne la couleur ; gris tant qu'il n'y a pas de mesure.

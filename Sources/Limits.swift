@@ -65,7 +65,8 @@ enum LimitsReader {
         func date(ms: Any?) -> Date? { (ms as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
 
         let limitsFile = dir.appendingPathComponent("limits.json")
-        let unreadable = "Le fichier \(limitsFile.lastPathComponent) du connecteur est illisible ou abîmé. Il sera réécrit à la prochaine réponse de Claude Code."
+        let unreadable = L("Le fichier \(limitsFile.lastPathComponent) du connecteur est illisible ou abîmé. Il sera réécrit à la prochaine réponse de Claude Code.",
+                           "The connector file \(limitsFile.lastPathComponent) is unreadable or damaged. It will be rewritten at Claude Code's next reply.")
         let windows = json(limitsFile)?["windows"] as? [String: Any]
         if windows == nil && fm.fileExists(atPath: limitsFile.path) { out.error = unreadable }
         if let windows = windows {
@@ -115,7 +116,7 @@ func untilStr(_ date: Date?, now: Date = Date()) -> String {
     let min = max(1, Int(d.timeIntervalSince(now) / 60))
     if min < 60 { return "\(min) min" }
     if min < 24 * 60 { return "\(min / 60) h \(String(format: "%02d", min % 60))" }
-    return "\(min / 1440) j \((min % 1440) / 60) h"
+    return "\(min / 1440) \(L("j", "d")) \((min % 1440) / 60) h"
 }
 
 /// « 45 s », « 3 min 20 », « 1 h 05 »
@@ -128,11 +129,11 @@ func spanStr(_ t: TimeInterval) -> String {
 
 /// Le temps d'un tour : écoulé, puis reste probable d'après la durée habituelle (une estimation, pas une promesse).
 func turnStr(_ t: TurnInfo, usual: TimeInterval?, now: Date) -> String {
-    if !t.running { return t.duration.map { "Prêt, fait en \(spanStr($0))" } ?? "Prêt" }
+    if !t.running { return t.duration.map { L("Prêt, fait en \(spanStr($0))", "Ready, done in \(spanStr($0))") } ?? L("Prêt", "Ready") }
     let elapsed = now.timeIntervalSince(t.since)
-    var out = "En cours depuis \(spanStr(elapsed))"
+    var out = L("En cours depuis \(spanStr(elapsed))", "Running for \(spanStr(elapsed))")
     if let u = usual {
-        out += elapsed < u ? " · encore ≈ \(spanStr(u - elapsed))" : " · plus long que d'habitude"
+        out += elapsed < u ? L(" · encore ≈ \(spanStr(u - elapsed))", " · ≈ \(spanStr(u - elapsed)) left") : L(" · plus long que d'habitude", " · longer than usual")
     }
     return out
 }

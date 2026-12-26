@@ -103,19 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.flowerIcon = FlowerStatusIcon(button: button)
             self.flowerIcon?.play()
         }
-        let menu = NSMenu()
-        let d = NSMenuItem(title: "Afficher les quotas", action: #selector(showDetailAction), keyEquivalent: "")
-        let s = NSMenuItem(title: "Réglages…", action: #selector(showSettingsAction), keyEquivalent: ",")
-        let r = NSMenuItem(title: "Actualiser", action: #selector(refreshAction), keyEquivalent: "r")
-        let u = NSMenuItem(title: "Rechercher une mise à jour…", action: #selector(updateAction), keyEquivalent: "")
-        d.target = self; s.target = self; r.target = self; u.target = self
-        menu.addItem(d)
-        menu.addItem(s)
-        menu.addItem(r)
-        menu.addItem(u)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quitter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
+        buildMenu()
+        // changement de langue : le menu est reconstruit
+        store.$settings.map { $0.language }.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.buildMenu() } }
+            .store(in: &bag)
 
         store.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.layoutPanel() } }
@@ -163,6 +155,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self, self.store.settings.autoCheckUpdates else { return }
             self.store.updater.check()
         }
+    }
+
+    func buildMenu() {
+        let menu = NSMenu()
+        let d = NSMenuItem(title: L("Afficher les quotas", "Show quotas"), action: #selector(showDetailAction), keyEquivalent: "")
+        let s = NSMenuItem(title: L("Réglages…", "Settings…"), action: #selector(showSettingsAction), keyEquivalent: ",")
+        let r = NSMenuItem(title: L("Actualiser", "Refresh"), action: #selector(refreshAction), keyEquivalent: "r")
+        let u = NSMenuItem(title: L("Rechercher une mise à jour…", "Check for updates…"), action: #selector(updateAction), keyEquivalent: "")
+        d.target = self; s.target = self; r.target = self; u.target = self
+        menu.addItem(d)
+        menu.addItem(s)
+        menu.addItem(r)
+        menu.addItem(u)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: L("Quitter", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        statusItem.menu = menu
     }
 
     // Double-clic sur l'app alors qu'elle tourne déjà : ouvre les réglages

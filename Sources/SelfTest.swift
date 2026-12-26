@@ -48,7 +48,7 @@ func runSelftest() -> Bool {
         o["schema"] = schema
         defaults.set(try! JSONSerialization.data(withJSONObject: o), forKey: Settings.key)
     }
-    let keptKeys: Set<String> = ["schema", "period", "edge", "haptics", "hapticLevel", "celebrate", "liveUsage", "autoCheckUpdates"]
+    let keptKeys: Set<String> = ["schema", "period", "edge", "language", "haptics", "hapticLevel", "celebrate", "liveUsage", "autoCheckUpdates"]
 
     print("— Migration des préférences")
     for choice in ["real", "live", "manual", "demo", "inconnue"] {
@@ -209,6 +209,13 @@ func runSelftest() -> Bool {
           AccountUsage.merge(local: newer, account: acc["five_hour"], now: now)?.percent == 36)
     check("réponse qui n'est pas la commande : on arrête",
           AccountUsage.decode(Data(#"{"result":"bonjour"}"#.utf8)) == .failure(.unsupported))
+
+    print("— Langue")
+    s.settings.language = .en
+    check("anglais : les textes changent", Edge.right.label == "Right" && QuotaState.empty.title == "No quota data")
+    check("choix enregistré", Settings.load(from: defaults).language == .en || !s.persist)
+    s.settings.language = .fr
+    check("retour au français", Edge.right.label == "Droite")
 
     print(ok ? "TOUT EST OK" : "DES TESTS ONT ÉCHOUÉ")
     return ok

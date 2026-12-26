@@ -14,6 +14,7 @@ import CoreServices
     writeLimitsFixture(fixture)
     let s = Store(persist: false, defaults: UserDefaults(suiteName: "cq.snapshot")!, limitsDir: fixture, logRoots: [],
                   historyFile: fixture.appendingPathComponent("historique.json"))
+    s.settings.language = CommandLine.arguments.contains("--en") ? .en : .fr
     func shot(_ name: String) {
         let size = s.panelSize
         let v = ZStack {

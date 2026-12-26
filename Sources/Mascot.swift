@@ -129,10 +129,10 @@ struct Celebration: Equatable {
     static let duration: Double = 5.6
     static let size = CGSize(width: 250, height: 262)
 
-    var title: String { kind == .fiveHour ? "Session 5 h rechargée !" : "Semaine rechargée !" }
+    var title: String { kind == .fiveHour ? L("Session 5 h rechargée !", "5 h session recharged!") : L("Semaine rechargée !", "Week recharged!") }
     var subtitle: String {
         let p = String(format: "%.0f", min(max(previous, 0), 100))
-        return "100 % disponible · avant : \(p) % utilisés"
+        return L("100 % disponible · avant : \(p) % utilisés", "100% available · before: \(p)% used")
     }
 }
 

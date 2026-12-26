@@ -98,13 +98,13 @@ final class Updater: ObservableObject {
             do {
                 let (data, resp) = try await URLSession.shared.data(for: req)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if code == 404 { return finish(.failed("Aucune version publiée pour l'instant.")) }
-                guard code == 200 else { return finish(.failed("GitHub a répondu \(code).")) }
-                guard let r = Updater.parse(data) else { return finish(.failed("Réponse de GitHub inattendue.")) }
+                if code == 404 { return finish(.failed(L("Aucune version publiée pour l'instant.", "No version published yet."))) }
+                guard code == 200 else { return finish(.failed(L("GitHub a répondu \(code).", "GitHub answered \(code)."))) }
+                guard let r = Updater.parse(data) else { return finish(.failed(L("Réponse de GitHub inattendue.", "Unexpected answer from GitHub."))) }
                 DispatchQueue.main.async { self.release = r; self.lastChecked = Date() }
                 finish(Updater.isNewer(r, than: Updater.currentCommit) ? .available(commit: r.commit) : .upToDate)
             } catch {
-                finish(.failed("Pas de connexion à GitHub."))
+                finish(.failed(L("Pas de connexion à GitHub.", "No connection to GitHub.")))
             }
         }
     }
@@ -116,7 +116,7 @@ final class Updater: ObservableObject {
         let target = Bundle.main.bundleURL
         let parent = target.deletingLastPathComponent().path
         guard target.pathExtension == "app", FileManager.default.isWritableFile(atPath: parent) else {
-            return set(.failed("Dossier non modifiable : « \(parent) ». Télécharge la version à la main depuis GitHub."))
+            return set(.failed(L("Dossier non modifiable : « \(parent) ». Télécharge la version à la main depuis GitHub.", "Folder not writable: “\(parent)”. Download the version from GitHub yourself.")))
         }
         set(.downloading)
         Task {
@@ -126,13 +126,13 @@ final class Updater: ObservableObject {
                 try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
 
                 let (tmp, resp) = try await URLSession.shared.download(from: r.zipURL)
-                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("Téléchargement refusé.") }
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError(L("Téléchargement refusé.", "Download refused.")) }
                 let zip = work.appendingPathComponent("update.zip")
                 try FileManager.default.moveItem(at: tmp, to: zip)
 
                 // 1. intégrité : la somme SHA-256 doit être celle annoncée par la release
                 let digest = SHA256.hash(data: try Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined()
-                guard digest == r.sha256 else { throw UpdateError("Somme de contrôle incorrecte : téléchargement ignoré.") }
+                guard digest == r.sha256 else { throw UpdateError(L("Somme de contrôle incorrecte : téléchargement ignoré.", "Wrong checksum: download discarded.")) }
 
                 // 2. extraction + vérification de ce qu'on va installer
                 set(.installing)
@@ -142,7 +142,7 @@ final class Updater: ObservableObject {
                 let plist = NSDictionary(contentsOf: newApp.appendingPathComponent("Contents/Info.plist"))
                 guard (plist?["CFBundleIdentifier"] as? String) == Bundle.main.bundleIdentifier,
                       (plist?["CQCommit"] as? String)?.lowercased() == r.commit else {
-                    throw UpdateError("L'archive ne contient pas la bonne application.")
+                    throw UpdateError(L("L'archive ne contient pas la bonne application.", "The archive doesn't contain the right app."))
                 }
                 try Updater.run("/usr/bin/codesign", ["--verify", "--deep", newApp.path])
 
@@ -152,7 +152,7 @@ final class Updater: ObservableObject {
             } catch let e as UpdateError {
                 finish(.failed(e.message))
             } catch {
-                finish(.failed("La mise à jour a échoué : \(error.localizedDescription)"))
+                finish(.failed(L("La mise à jour a échoué : \(error.localizedDescription)", "Update failed: \(error.localizedDescription)")))
             }
         }
     }
@@ -198,7 +198,7 @@ final class Updater: ObservableObject {
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run(); p.waitUntilExit()
-        guard p.terminationStatus == 0 else { throw UpdateError("Archive invalide (\(URL(fileURLWithPath: exe).lastPathComponent)).") }
+        guard p.terminationStatus == 0 else { throw UpdateError(L("Archive invalide (\(URL(fileURLWithPath: exe).lastPathComponent)).", "Invalid archive (\(URL(fileURLWithPath: exe).lastPathComponent)).")) }
     }
 
     private func set(_ s: UpdateState) {
@@ -214,25 +214,25 @@ struct UpdateSection: View {
     @Binding var autoCheck: Bool
 
     var version: String {
-        Updater.currentCommit.isEmpty ? "version \(Updater.versionNumber) (développement)" : "version \(Updater.versionNumber) (\(Updater.shortCommit))"
+        Updater.currentCommit.isEmpty ? "version \(Updater.versionNumber) (\(L("développement", "development")))" : "version \(Updater.versionNumber) (\(Updater.shortCommit))"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Claude Quota").font(.headline)
-                Text("Installée : \(version)").font(.callout).foregroundColor(.secondary)
+                Text(L("Installée : \(version)", "Installed: \(version)")).font(.callout).foregroundColor(.secondary)
             }
 
             HStack(spacing: 12) {
                 switch updater.state {
                 case .available:
-                    Button("Mettre à jour et relancer") { updater.install() }
+                    Button(L("Mettre à jour et relancer", "Update and relaunch")) { updater.install() }
                         .buttonStyle(.borderedProminent)
                 case .downloading, .installing:
                     ProgressView().controlSize(.small)
                 default:
-                    Button("Rechercher une mise à jour") { updater.check() }
+                    Button(L("Rechercher une mise à jour", "Check for updates")) { updater.check() }
                         .disabled(updater.busy)
                     if updater.state == .checking { ProgressView().controlSize(.small) }
                 }
@@ -240,8 +240,9 @@ struct UpdateSection: View {
 
             Text(message).font(.callout).foregroundColor(color)
 
-            Toggle("Vérifier au lancement de l'app", isOn: $autoCheck)
-            Text("Par défaut, l'app n'accède jamais au réseau. La vérification n'envoie rien : c'est une simple lecture de la dernière version publiée sur GitHub (\(Updater.repo)).")
+            Toggle(L("Vérifier au lancement de l'app", "Check when the app starts"), isOn: $autoCheck)
+            Text(L("Par défaut, la recherche de mise à jour ne se lance que si tu la demandes. Elle n'envoie rien : c'est une simple lecture de la dernière version publiée sur GitHub (\(Updater.repo)).",
+                   "Updates are only checked when you ask. Nothing is sent: it just reads the latest version published on GitHub (\(Updater.repo))."))
                 .font(.caption).foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -250,12 +251,12 @@ struct UpdateSection: View {
 
     var message: String {
         switch updater.state {
-        case .idle: return "Les mises à jour suivent ce que le développeur publie sur GitHub."
-        case .checking: return "Recherche en cours…"
-        case .upToDate: return "Tu as la dernière version."
-        case .available(let c): return "Une nouvelle version est disponible (\(c.prefix(7)))."
-        case .downloading: return "Téléchargement…"
-        case .installing: return "Installation… l'app va se relancer."
+        case .idle: return L("Les mises à jour suivent ce que le développeur publie sur GitHub.", "Updates follow what the developer publishes on GitHub.")
+        case .checking: return L("Recherche en cours…", "Checking…")
+        case .upToDate: return L("Tu as la dernière version.", "You have the latest version.")
+        case .available(let c): return L("Une nouvelle version est disponible (\(c.prefix(7))).", "A new version is available (\(c.prefix(7))).")
+        case .downloading: return L("Téléchargement…", "Downloading…")
+        case .installing: return L("Installation… l'app va se relancer.", "Installing… the app will relaunch.")
         case .failed(let m): return m
         }
     }

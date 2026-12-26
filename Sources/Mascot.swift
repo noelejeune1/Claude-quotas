@@ -29,7 +29,7 @@ enum Flower {
     static let eyeRX: Double = 10.2, eyeRY: Double = 11.2, pupilR: Double = 6.4, lookReach: Double = 7.4
 
     /// La silhouette à un instant donné : chaque pétale ondule et s'étire un peu, `bloom` les ferme ou les ouvre.
-    static func outline(time: Double, bloom: Double) -> Path {
+    static func outline(time: Double, bloom: Double, sway amount: Double = 1) -> Path {
         var path = Path()
         let n = radii.count
         let open = 0.3 + 0.7 * bloom
@@ -37,8 +37,8 @@ enum Flower {
             let deg = Double(k) * 360 / Double(n)
             let r = radii[k]
             let tip = min(max((r - core) / (100 - core), 0), 1)              // 0 au creux, 1 au bout du pétale
-            let sway = (0.05 * sin(time * 4.6 + deg * 0.07) + 0.03 * sin(time * 3.1 + deg * 0.12 + 1)) * tip
-            let stretch = 1 + 0.035 * sin(time * 3.1 + deg * 0.05)
+            let sway = amount * (0.05 * sin(time * 4.6 + deg * 0.07) + 0.03 * sin(time * 3.1 + deg * 0.12 + 1)) * tip
+            let stretch = 1 + amount * 0.035 * sin(time * 3.1 + deg * 0.05)
             let rr = core + (r - core) * open * stretch
             let a = deg * .pi / 180 + sway
             let pt = CGPoint(x: cos(a) * rr, y: sin(a) * rr)
@@ -56,6 +56,7 @@ struct FlowerPose {
     var blink: Double = 0                    // 0 : yeux ouverts, 1 : fermés
     var happy: Double = 0                    // yeux en « ^ ^ »
     var look = CGVector(dx: 0.42, dy: -0.91) // direction du regard (le dessin d'origine regarde en haut à droite)
+    var sway: Double = 1                     // ampleur de l'ondulation (0 : le dessin exact)
     var smile: Double = 0                    // 0 : petit sourire, 1 : bouche ouverte
 }
 
@@ -70,7 +71,7 @@ struct FlowerView: View {
             ctx.scaleBy(x: k, y: k)
             let p = pose
 
-            ctx.fill(Flower.outline(time: p.time, bloom: p.bloom), with: .color(Flower.orange))
+            ctx.fill(Flower.outline(time: p.time, bloom: p.bloom, sway: p.sway), with: .color(Flower.orange))
 
             let ink = Color(white: 0.07)
             let open = max(0, 1 - p.blink) * (1 - p.happy)

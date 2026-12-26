@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var panel: FloatingPanel!
     var settingsWindow: NSWindow?
     var statusItem: NSStatusItem!
+    var flowerIcon: FlowerStatusIcon?
     var bag = Set<AnyCancellable>()
     var timer: Timer?
     var guardTimer: Timer?
@@ -97,12 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let u = Bundle.main.url(forResource: "ClaudeLogo", withExtension: "png"), let img = NSImage(contentsOf: u) {
-            img.size = NSSize(width: 17, height: 17)
-            img.isTemplate = true
-            statusItem.button?.image = img
-        } else {
-            statusItem.button?.image = NSImage(systemSymbolName: "chart.pie.fill", accessibilityDescription: "Claude Quota")
+        Task { @MainActor in
+            guard let button = self.statusItem.button else { return }
+            self.flowerIcon = FlowerStatusIcon(button: button)
+            self.flowerIcon?.play()
         }
         let menu = NSMenu()
         let d = NSMenuItem(title: "Afficher les quotas", action: #selector(showDetailAction), keyEquivalent: "")

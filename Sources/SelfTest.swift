@@ -210,6 +210,23 @@ func runSelftest() -> Bool {
     check("réponse qui n'est pas la commande : on arrête",
           AccountUsage.decode(Data(#"{"result":"bonjour"}"#.utf8)) == .failure(.unsupported))
 
+    print("— Claude Code fourni par l'app Claude")
+    let home = root.appendingPathComponent("home")
+    check("app Claude absente : rien trouvé", AccountUsage.desktopExecutable(home: home) == nil)
+    func bundled(_ path: String) -> String {
+        let dir = home.appendingPathComponent("Library/Application Support/Claude/claude-code/\(path)/claude.app/Contents/MacOS")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let exe = dir.appendingPathComponent("claude").path
+        fm.createFile(atPath: exe, contents: Data(), attributes: [.posixPermissions: 0o755])
+        return exe
+    }
+    let flat = bundled("2.1.99")
+    check("version sans dossier d'empreinte : trouvée", AccountUsage.desktopExecutable(home: home) == flat)
+    let hashed = bundled("2.1.358/25171ae025d2")
+    check("plusieurs versions : la plus récente (358 après 99)", AccountUsage.desktopExecutable(home: home) == hashed)
+    try? fm.createDirectory(at: home.appendingPathComponent("Library/Application Support/Claude/claude-code/2.1.400"), withIntermediateDirectories: true)
+    check("version encore vide : ignorée", AccountUsage.desktopExecutable(home: home) == hashed)
+
     print("— Réinitialisation anticipée")
     let soon = Date().addingTimeInterval(7200)
     /// Fichier tel que l'écrit le connecteur installé jusqu'ici, resté bloqué à 90 % et ré-horodaté.

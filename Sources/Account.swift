@@ -21,11 +21,29 @@ enum AccountUsage {
     static let arguments = ["-p", "/usage", "--output-format", "json", "--safe-mode",
                             "--no-session-persistence", "--strict-mcp-config", "--no-chrome"]
 
-    static func executable() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return ["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
-                "\(home)/.claude/local/claude", "\(home)/.npm-global/bin/claude"]
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    static func executable(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+        let h = home.path
+        return ["\(h)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
+                "\(h)/.claude/local/claude", "\(h)/.npm-global/bin/claude"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) } ?? desktopExecutable(home: home)
+    }
+
+    /// Claude Code fourni par l'app Claude (Mac sans Claude Code installé dans le Terminal) :
+    /// claude-code/<version>/<empreinte>/claude.app, ou sans le dossier d'empreinte. La version la plus récente l'emporte.
+    static func desktopExecutable(home: URL) -> String? {
+        let fm = FileManager.default
+        let base = home.appendingPathComponent("Library/Application Support/Claude/claude-code").path
+        func list(_ dir: String) -> [String] { ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).sorted() }
+        let versions = list(base).filter { $0.first?.isNumber == true }
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+        for v in versions {
+            let dir = "\(base)/\(v)"
+            for d in [dir] + list(dir).map({ "\(dir)/\($0)" }) {
+                let exe = "\(d)/claude.app/Contents/MacOS/claude"
+                if fm.isExecutableFile(atPath: exe) { return exe }
+            }
+        }
+        return nil
     }
 
     /// Lance la commande (bloquant : à appeler hors du thread principal).

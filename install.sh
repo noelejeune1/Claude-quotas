@@ -46,6 +46,9 @@ main() {
 connector() {
   local claude; claude="$(command -v claude || true)"
   [ -z "$claude" ] && [ -x "$HOME/.local/bin/claude" ] && claude="$HOME/.local/bin/claude"
+  # Sinon, celui fourni par l'app Claude : la version la plus récente.
+  [ -z "$claude" ] && claude="$(find "$HOME/Library/Application Support/Claude/claude-code" -maxdepth 6 \
+    -path '*/claude.app/Contents/MacOS/claude' -perm +111 2>/dev/null | sort -V | tail -1)"
   if [ -n "$claude" ]; then
     echo "→ Installation du connecteur dans Claude Code…"
     # « déjà ajouté » n'est pas une erreur : seul le résultat de l'installation compte

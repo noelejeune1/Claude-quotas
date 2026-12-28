@@ -74,10 +74,14 @@ import CoreServices
     s.detailOpen = false; s.hoveredID = "r7d"; shot("bulle-perimee")
     s.hoveredID = nil; s.detailOpen = true; s.accountFailure = nil
     s.detailTab = 1; shot("sessions")
-    s.history = [("mon-site", 12, 41_000_000, "opus"), ("mon-site", 3, 8_200_000, "sonnet"), ("api-backend", 5, 19_500_000, "sonnet"),
-                 ("scripts", 9, 2_300_000, "haiku"), ("portfolio", 15, 6_100_000, "fable")].enumerated().map { i, x in
-        HistorySession(id: "h\(i)", path: "/exemple/" + x.0, start: now - Double(x.1) * 86400, end: now - Double(x.1) * 86400 + 3600,
-                       models: [x.3: Usage(input: x.2 / 20, output: x.2 / 20, cacheW: x.2 / 10, cacheR: x.2 * 8 / 10)])
+    // Type écrit en toutes lettres : sinon le compilateur abandonne sur les Mac les plus lents.
+    let samples: [(project: String, days: Double, tokens: Int, model: String)] = [
+        ("mon-site", 12, 41_000_000, "opus"), ("mon-site", 3, 8_200_000, "sonnet"), ("api-backend", 5, 19_500_000, "sonnet"),
+        ("scripts", 9, 2_300_000, "haiku"), ("portfolio", 15, 6_100_000, "fable")]
+    s.history = samples.enumerated().map { i, x -> HistorySession in
+        let start = now - x.days * 86400
+        let usage = Usage(input: x.tokens / 20, output: x.tokens / 20, cacheW: x.tokens / 10, cacheR: x.tokens * 8 / 10)
+        return HistorySession(id: "h\(i)", path: "/exemple/" + x.project, start: start, end: start + 3600, models: [x.model: usage])
     }
     s.detailTab = 2; shot("historique")
     s.historyProject = "/exemple/mon-site"; shot("historique-projet")

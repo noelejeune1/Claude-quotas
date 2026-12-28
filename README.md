@@ -63,7 +63,7 @@ Limites à connaître :
 
 ## Installation
 
-Il te faut un **Mac** (macOS 13 ou plus) et **Claude Code** avec un abonnement Claude.
+Il te faut un **Mac** (macOS 13 ou plus) et **Claude Code** avec un abonnement Claude, installé dans le Terminal ou fourni par l'app Claude.
 
 1. Ouvre l'application **Terminal** (⌘ + Espace, tape « Terminal », Entrée).
 2. Colle cette ligne, puis appuie sur Entrée :

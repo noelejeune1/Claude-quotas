@@ -183,7 +183,8 @@ struct CelebrationView: View {
         let closeP = easeIn(phase(t, end - 0.55, 0.5))
         let grow = max(0, openP * (1 - closeP))
         let cardW = mix(26, 228, grow), cardH = mix(44, 236, grow)
-        let cardX = right ? W - cardW / 2 + 7 : cardW / 2 - 7          // déborde de l'écran comme le point
+        let half = CGFloat(cardW) / 2
+        let cardX: CGFloat = right ? W - half + 7 : half - 7            // déborde de l'écran comme le point
         let cx = right ? W - 114.0 : 114.0                              // centre du contenu
 
         // 2. La fleur arrive en roulant depuis le bord, et repart de la même façon.
